@@ -1,0 +1,84 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model Folder {
+  id          String    @id @default(uuid()) @db.VarChar(36)
+  ownerUserId String    @map("owner_user_id") @db.VarChar(36)
+  parentId    String?   @map("parent_id") @db.VarChar(36)
+  name        String    @db.VarChar(255)
+  pathCache   String?   @map("path_cache") @db.Text
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  parent   Folder?  @relation("FolderTree", fields: [parentId], references: [id])
+  children Folder[] @relation("FolderTree")
+  files    File[]
+
+  @@index([ownerUserId, deletedAt], name: "idx_folder_owner_deleted")
+  @@index([parentId], name: "idx_folder_parent")
+  @@map("folders")
+}
+
+model File {
+  id             String    @id @default(uuid()) @db.VarChar(36)
+  ownerUserId    String    @map("owner_user_id") @db.VarChar(36)
+  folderId       String?   @map("folder_id") @db.VarChar(36)
+  filename       String    @db.VarChar(255)
+  sizeBytes      BigInt    @map("size_bytes")
+  contentType    String    @map("content_type") @db.VarChar(127)
+  checksumSha256 String?   @map("checksum_sha256") @db.VarChar(64)
+  storageBackend String    @map("storage_backend") @db.VarChar(50)
+  objectKey      String    @map("object_key") @db.VarChar(512)
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  deletedAt      DateTime? @map("deleted_at")
+  hardDeletedAt  DateTime? @map("hard_deleted_at")
+
+  folder Folder? @relation(fields: [folderId], references: [id])
+
+  @@index([ownerUserId, deletedAt], name: "idx_file_owner_deleted")
+  @@index([folderId], name: "idx_file_folder")
+  @@map("files")
+}
+
+model UploadSession {
+  id              String    @id @default(uuid()) @db.VarChar(36)
+  ownerUserId     String    @map("owner_user_id") @db.VarChar(36)
+  folderId        String?   @map("folder_id") @db.VarChar(36)
+  filename        String    @db.VarChar(255)
+  declaredSize    BigInt    @map("declared_size")
+  declaredType    String    @map("declared_type") @db.VarChar(127)
+  storageBackend  String    @map("storage_backend") @db.VarChar(50)
+  objectKey       String    @map("object_key") @db.VarChar(512)
+  status          String    @default("pending") @db.VarChar(20)
+  expiresAt       DateTime  @map("expires_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  @@index([ownerUserId], name: "idx_upload_owner")
+  @@index([status, expiresAt], name: "idx_upload_status_expires")
+  @@map("upload_sessions")
+}
+
+model DeletionJob {
+  id              Int       @id @default(autoincrement())
+  resourceType    String    @map("resource_type") @db.VarChar(10)
+  resourceId      String    @map("resource_id") @db.VarChar(36)
+  objectKey       String?   @map("object_key") @db.VarChar(512)
+  storageBackend  String?   @map("storage_backend") @db.VarChar(50)
+  hardDeleteAfter DateTime  @map("hard_delete_after")
+  status          String    @default("pending") @db.VarChar(20)
+  attempts        Int       @default(0)
+  lastError       String?   @map("last_error") @db.Text
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  @@index([status, hardDeleteAfter], name: "idx_deletion_status_time")
+  @@map("deletion_jobs")
+}
