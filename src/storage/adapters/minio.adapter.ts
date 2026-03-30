@@ -18,9 +18,15 @@ import type {
 @Injectable()
 export class MinioAdapter implements StorageAdapter, OnModuleInit {
   private readonly logger = new Logger(MinioAdapter.name);
+  /** Used for all internal S3 API calls (headObject, deleteObject, bucket ops). */
   private readonly client: S3Client;
+  /**
+   * Used only for generating presigned URLs. Configured with the public endpoint
+   * so the signed host matches the URL the browser uses. Operations client uses
+   * the internal endpoint to avoid going through Traefik.
+   */
+  private readonly presignClient: S3Client;
   private readonly bucket: string;
-  private readonly publicUrl: string;
 
   constructor() {
     const endpoint = process.env['MINIO_ENDPOINT'] ?? 'minio';
@@ -28,18 +34,31 @@ export class MinioAdapter implements StorageAdapter, OnModuleInit {
     const useSsl = process.env['MINIO_USE_SSL'] === 'true';
     const accessKey = process.env['MINIO_ACCESS_KEY'] ?? '';
     const secretKey = process.env['MINIO_SECRET_KEY'] ?? '';
-
-    this.bucket = process.env['MINIO_BUCKET'] ?? 'nexus-files';
-    this.publicUrl = (process.env['MINIO_PUBLIC_URL'] ?? `http://${endpoint}:${port}`).replace(
+    const publicUrl = (process.env['MINIO_PUBLIC_URL'] ?? `http://${endpoint}:${port}`).replace(
       /\/$/,
       '',
     );
 
-    this.client = new S3Client({
-      endpoint: `${useSsl ? 'https' : 'http'}://${endpoint}:${port}`,
+    this.bucket = process.env['MINIO_BUCKET'] ?? 'nexus-files';
+
+    const sharedConfig = {
       region: 'us-east-1',
       credentials: { accessKeyId: accessKey, secretAccessKey: secretKey },
       forcePathStyle: true,
+      requestChecksumCalculation: 'WHEN_REQUIRED' as const,
+      responseChecksumValidation: 'WHEN_REQUIRED' as const,
+    };
+
+    this.client = new S3Client({
+      ...sharedConfig,
+      endpoint: `${useSsl ? 'https' : 'http'}://${endpoint}:${port}`,
+    });
+
+    // Presign client uses the public URL so the Host in the signature matches
+    // what the browser sends when it PUTs/GETs via the presigned URL.
+    this.presignClient = new S3Client({
+      ...sharedConfig,
+      endpoint: publicUrl,
     });
   }
 
@@ -59,11 +78,9 @@ export class MinioAdapter implements StorageAdapter, OnModuleInit {
       ContentType: params.contentType,
     });
 
-    const internalUrl = await getSignedUrl(this.client, command, {
+    const uploadUrl = await getSignedUrl(this.presignClient, command, {
       expiresIn: params.ttlSeconds,
     });
-
-    const uploadUrl = this.rewriteToPublicUrl(internalUrl);
     const expiresAt = new Date(Date.now() + params.ttlSeconds * 1000);
 
     return {
@@ -86,11 +103,9 @@ export class MinioAdapter implements StorageAdapter, OnModuleInit {
       ResponseContentDisposition: `attachment; filename="${encodedFilename}"`,
     });
 
-    const internalUrl = await getSignedUrl(this.client, command, {
+    const downloadUrl = await getSignedUrl(this.presignClient, command, {
       expiresIn: params.ttlSeconds,
     });
-
-    const downloadUrl = this.rewriteToPublicUrl(internalUrl);
     const expiresAt = new Date(Date.now() + params.ttlSeconds * 1000);
 
     return { downloadUrl, expiresAt };
@@ -129,21 +144,6 @@ export class MinioAdapter implements StorageAdapter, OnModuleInit {
     }
   }
 
-  /**
-   * Rewrites the internal MinIO URL to the public Traefik-routed URL.
-   * The AWS SDK generates presigned URLs using the internal endpoint; clients
-   * need to reach MinIO via the public domain.
-   */
-  private rewriteToPublicUrl(internalUrl: string): string {
-    const url = new URL(internalUrl);
-    const publicBase = new URL(this.publicUrl);
-    url.protocol = publicBase.protocol;
-    url.hostname = publicBase.hostname;
-    url.port = publicBase.port;
-    // Strip bucket path prefix (path-style: /<bucket>/...) if public URL is virtual-hosted
-    // For path-style (MinIO default) the path is already /<bucket>/key
-    return url.toString();
-  }
 }
 
 function isS3NotFound(err: unknown): boolean {
