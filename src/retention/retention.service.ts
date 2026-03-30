@@ -92,4 +92,33 @@ export class RetentionService {
       where: { id: folderId, deletedAt: { not: null } },
     });
   }
+
+  /**
+   * Runs every hour alongside the hard-delete pass.
+   * 1. Marks pending sessions whose TTL has passed as expired (they can no longer
+   *    be completed — the presigned upload URL has already expired).
+   * 2. Purges terminal sessions (completed / expired / rejected) that are older
+   *    than one hour. One hour is well past any need to inspect them.
+   */
+  @Cron(CronExpression.EVERY_HOUR)
+  async purgeUploadSessions(): Promise<void> {
+    const now = new Date();
+    const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000);
+
+    const { count: expired } = await this.prisma.uploadSession.updateMany({
+      where: { status: 'pending', expiresAt: { lt: now } },
+      data: { status: 'expired' },
+    });
+
+    const { count: purged } = await this.prisma.uploadSession.deleteMany({
+      where: {
+        status: { in: ['completed', 'expired', 'rejected'] },
+        updatedAt: { lt: oneHourAgo },
+      },
+    });
+
+    if (expired > 0 || purged > 0) {
+      this.logger.log(`Upload session cleanup: ${expired} expired, ${purged} purged`);
+    }
+  }
 }

@@ -5,6 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import type { Folder } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateFolderDto } from './dto/create-folder.dto';
@@ -122,19 +123,16 @@ export class FoldersService {
     const now = new Date();
 
     if (recursive) {
-      await this.softDeleteRecursive(id, now, hardDeleteAfter);
+      await this.prisma.$transaction(
+        (tx) => this.softDeleteRecursive(tx, id, now, hardDeleteAfter),
+      );
     } else {
-      await this.prisma.folder.update({
-        where: { id: folder.id },
-        data: { deletedAt: now },
-      });
-      await this.prisma.deletionJob.create({
-        data: {
-          resourceType: 'folder',
-          resourceId: folder.id,
-          hardDeleteAfter,
-        },
-      });
+      await this.prisma.$transaction([
+        this.prisma.folder.update({ where: { id: folder.id }, data: { deletedAt: now } }),
+        this.prisma.deletionJob.create({
+          data: { resourceType: 'folder', resourceId: folder.id, hardDeleteAfter },
+        }),
+      ]);
     }
   }
 
@@ -230,12 +228,16 @@ export class FoldersService {
     const now = new Date();
 
     if (recursive) {
-      await this.softDeleteRecursive(folder.id, now, hardDeleteAfter);
+      await this.prisma.$transaction(
+        (tx) => this.softDeleteRecursive(tx, folder.id, now, hardDeleteAfter),
+      );
     } else {
-      await this.prisma.folder.update({ where: { id: folder.id }, data: { deletedAt: now } });
-      await this.prisma.deletionJob.create({
-        data: { resourceType: 'folder', resourceId: folder.id, hardDeleteAfter },
-      });
+      await this.prisma.$transaction([
+        this.prisma.folder.update({ where: { id: folder.id }, data: { deletedAt: now } }),
+        this.prisma.deletionJob.create({
+          data: { resourceType: 'folder', resourceId: folder.id, hardDeleteAfter },
+        }),
+      ]);
     }
   }
 
@@ -272,9 +274,12 @@ export class FoldersService {
 
   /**
    * Recursively soft-deletes a folder and all its descendants and files.
+   * Must be called inside a $transaction — all mutations go through the
+   * provided transaction client so a crash leaves no partial state.
    * Uses a breadth-first traversal to avoid deep recursion stack issues.
    */
   private async softDeleteRecursive(
+    tx: Prisma.TransactionClient,
     rootId: string,
     now: Date,
     hardDeleteAfter: Date,
@@ -286,7 +291,7 @@ export class FoldersService {
       const current = queue.shift()!;
       allFolderIds.push(current);
 
-      const children = await this.prisma.folder.findMany({
+      const children = await tx.folder.findMany({
         where: { parentId: current, deletedAt: null },
         select: { id: true },
       });
@@ -294,17 +299,17 @@ export class FoldersService {
     }
 
     // Soft-delete all files in these folders and enqueue deletion jobs
-    const files = await this.prisma.file.findMany({
+    const files = await tx.file.findMany({
       where: { folderId: { in: allFolderIds }, deletedAt: null },
       select: { id: true, objectKey: true, storageBackend: true },
     });
 
     if (files.length > 0) {
-      await this.prisma.file.updateMany({
+      await tx.file.updateMany({
         where: { id: { in: files.map((f) => f.id) } },
         data: { deletedAt: now },
       });
-      await this.prisma.deletionJob.createMany({
+      await tx.deletionJob.createMany({
         data: files.map((f) => ({
           resourceType: 'file',
           resourceId: f.id,
@@ -315,13 +320,12 @@ export class FoldersService {
       });
     }
 
-    // Soft-delete all folders (bottom-up to avoid FK issues if needed)
-    await this.prisma.folder.updateMany({
+    await tx.folder.updateMany({
       where: { id: { in: allFolderIds } },
       data: { deletedAt: now },
     });
 
-    await this.prisma.deletionJob.createMany({
+    await tx.deletionJob.createMany({
       data: allFolderIds.map((id) => ({
         resourceType: 'folder',
         resourceId: id,
