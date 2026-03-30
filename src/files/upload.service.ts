@@ -98,6 +98,30 @@ export class UploadService {
       throw new BadRequestException('Object not found in storage. Complete the upload first.');
     }
 
+    // Enforce declared size: the presigned PUT URL has no server-side size cap,
+    // so the client could upload more bytes than declared. Reject here and queue
+    // an immediate cleanup so the oversized object is not registered or retained.
+    if (objectInfo.sizeBytes > Number(session.declaredSize)) {
+      await this.prisma.$transaction([
+        this.prisma.uploadSession.update({
+          where: { id: uploadId },
+          data: { status: 'rejected' },
+        }),
+        this.prisma.deletionJob.create({
+          data: {
+            resourceType: 'file',
+            resourceId: uploadId,
+            objectKey: session.objectKey,
+            storageBackend: session.storageBackend,
+            hardDeleteAfter: new Date(), // immediate
+          },
+        }),
+      ]);
+      throw new BadRequestException(
+        `Uploaded file (${objectInfo.sizeBytes} bytes) exceeds the declared size (${Number(session.declaredSize)} bytes).`,
+      );
+    }
+
     const [file] = await this.prisma.$transaction([
       this.prisma.file.create({
         data: {

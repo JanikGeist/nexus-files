@@ -5,6 +5,7 @@ import {
   DeleteObjectCommand,
   CreateBucketCommand,
   HeadBucketCommand,
+  PutBucketPolicyCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
@@ -132,14 +133,36 @@ export class MinioAdapter implements StorageAdapter, OnModuleInit {
   }
 
   private async ensureBucketExists(): Promise<void> {
+    let created = false;
     try {
       await this.client.send(new HeadBucketCommand({ Bucket: this.bucket }));
     } catch (err: unknown) {
       if (isS3NotFound(err)) {
         await this.client.send(new CreateBucketCommand({ Bucket: this.bucket }));
         this.logger.log(`Created bucket: ${this.bucket}`);
+        created = true;
       } else {
         this.logger.warn(`Could not verify bucket "${this.bucket}": ${String(err)}`);
+        return;
+      }
+    }
+
+    // Apply a private bucket policy on creation. MinIO defaults to private buckets,
+    // but an explicit empty policy locks that in — no public Allow statement can
+    // accidentally be inherited. Presigned URLs are authenticated via HMAC and are
+    // unaffected by this policy.
+    if (created) {
+      try {
+        const privatePolicy = JSON.stringify({
+          Version: '2012-10-17',
+          Statement: [],
+        });
+        await this.client.send(
+          new PutBucketPolicyCommand({ Bucket: this.bucket, Policy: privatePolicy }),
+        );
+        this.logger.log(`Applied private bucket policy to: ${this.bucket}`);
+      } catch (err: unknown) {
+        this.logger.warn(`Could not set bucket policy for "${this.bucket}": ${String(err)}`);
       }
     }
   }
