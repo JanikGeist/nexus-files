@@ -116,7 +116,7 @@ export class FilesService {
     const items = await this.prisma.file.findMany({
       where: {
         ownerUserId,
-        folderId: query.folderId ?? undefined,
+        folderId: query.folderId ?? null,
         deletedAt: null,
       },
       take: (query.limit ?? 50) + 1,
