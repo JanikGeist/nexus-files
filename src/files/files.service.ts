@@ -4,17 +4,20 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   STORAGE_ADAPTER,
   type StorageAdapter,
-  type SignedDownloadResult,
+  type DownloadResult,
 } from '../storage/storage.interface';
 import type { UpdateFileDto } from './dto/update-file.dto';
 import type { ListFilesQueryDto } from './dto/list-files-query.dto';
 
-const DOWNLOAD_TTL_SECONDS = 5 * 60; // 5 minutes
 const RETENTION_DAYS = parseInt(process.env['RETENTION_DAYS'] ?? '30', 10);
 
 export interface FilePage {
   items: File[];
   nextCursor: string | null;
+}
+
+export interface DownloadStream extends DownloadResult {
+  filename: string;
 }
 
 @Injectable()
@@ -28,13 +31,16 @@ export class FilesService {
     return this.getOwnedFile(ownerUserId, id);
   }
 
-  async getDownloadUrl(ownerUserId: string, id: string): Promise<SignedDownloadResult> {
+  getDownloadUrl(ownerUserId: string, id: string): Promise<{ downloadUrl: string }> {
+    return this.getOwnedFile(ownerUserId, id).then(() => ({
+      downloadUrl: `/api/files/files/${id}/content`,
+    }));
+  }
+
+  async streamDownload(ownerUserId: string, id: string, range?: string): Promise<DownloadStream> {
     const file = await this.getOwnedFile(ownerUserId, id);
-    return this.storage.createSignedDownload({
-      objectKey: file.objectKey,
-      filename: file.filename,
-      ttlSeconds: DOWNLOAD_TTL_SECONDS,
-    });
+    const result = await this.storage.download({ objectKey: file.objectKey, range });
+    return { ...result, filename: file.filename };
   }
 
   async update(ownerUserId: string, id: string, dto: UpdateFileDto): Promise<File> {
@@ -137,13 +143,14 @@ export class FilesService {
     return file;
   }
 
-  async adminGetDownloadUrl(id: string): Promise<SignedDownloadResult> {
+  adminGetDownloadUrl(id: string): Promise<{ downloadUrl: string }> {
+    return this.adminGet(id).then(() => ({ downloadUrl: `/api/files/admin/files/${id}/content` }));
+  }
+
+  async adminStreamDownload(id: string, range?: string): Promise<DownloadStream> {
     const file = await this.adminGet(id);
-    return this.storage.createSignedDownload({
-      objectKey: file.objectKey,
-      filename: file.filename,
-      ttlSeconds: DOWNLOAD_TTL_SECONDS,
-    });
+    const result = await this.storage.download({ objectKey: file.objectKey, range });
+    return { ...result, filename: file.filename };
   }
 
   async adminUpdate(id: string, dto: UpdateFileDto): Promise<File> {
@@ -185,7 +192,7 @@ export class FilesService {
 
   // --- Internal helpers ---
 
-  private async getOwnedFile(ownerUserId: string, id: string): Promise<File> {
+  async getOwnedFile(ownerUserId: string, id: string): Promise<File> {
     const file = await this.prisma.file.findFirst({ where: { id, deletedAt: null } });
     if (!file) throw new NotFoundException('File not found');
     if (file.ownerUserId !== ownerUserId) throw new ForbiddenException('Access denied');

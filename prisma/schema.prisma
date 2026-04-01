@@ -49,25 +49,6 @@ model File {
   @@map("files")
 }
 
-model UploadSession {
-  id              String    @id @default(uuid()) @db.VarChar(36)
-  ownerUserId     String    @map("owner_user_id") @db.VarChar(36)
-  folderId        String?   @map("folder_id") @db.VarChar(36)
-  filename        String    @db.VarChar(255)
-  declaredSize    BigInt    @map("declared_size")
-  declaredType    String    @map("declared_type") @db.VarChar(127)
-  storageBackend  String    @map("storage_backend") @db.VarChar(50)
-  objectKey       String    @map("object_key") @db.VarChar(512)
-  status          String    @default("pending") @db.VarChar(20)
-  expiresAt       DateTime  @map("expires_at")
-  createdAt       DateTime  @default(now()) @map("created_at")
-  updatedAt       DateTime  @updatedAt @map("updated_at")
-
-  @@index([ownerUserId], name: "idx_upload_owner")
-  @@index([status, expiresAt], name: "idx_upload_status_expires")
-  @@map("upload_sessions")
-}
-
 model DeletionJob {
   id              Int       @id @default(autoincrement())
   resourceType    String    @map("resource_type") @db.VarChar(10)

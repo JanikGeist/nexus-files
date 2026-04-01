@@ -3,13 +3,16 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
   Patch,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { ForwardedIdentityGuard } from '../authz/forwarded-identity.guard';
 import { CurrentIdentity } from '../authz/identity.decorator';
 import type { Identity } from '../authz/identity';
@@ -50,6 +53,24 @@ export class FilesController {
   @Get(':id/download-url')
   downloadUrl(@CurrentIdentity() identity: Identity, @Param('id') id: string) {
     return this.files.getDownloadUrl(identity.userId, id);
+  }
+
+  @Get(':id/content')
+  async streamContent(
+    @CurrentIdentity() identity: Identity,
+    @Param('id') id: string,
+    @Headers('range') range: string | undefined,
+    @Res() res: Response,
+  ) {
+    const result = await this.files.streamDownload(identity.userId, id, range);
+    const encodedFilename = encodeURIComponent(result.filename);
+    res.status(result.statusCode);
+    res.setHeader('Content-Type', result.contentType);
+    res.setHeader('Content-Length', result.sizeBytes.toString());
+    res.setHeader('Content-Disposition', `attachment; filename="${encodedFilename}"`);
+    res.setHeader('Accept-Ranges', 'bytes');
+    if (result.contentRange) res.setHeader('Content-Range', result.contentRange);
+    result.stream.pipe(res);
   }
 
   @Patch(':id')

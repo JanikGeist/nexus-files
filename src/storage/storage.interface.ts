@@ -1,13 +1,23 @@
-export interface SignedUploadResult {
-  uploadUrl: string;
-  requiredHeaders: Record<string, string>;
+import type { Readable } from 'stream';
+
+export interface UploadParams {
   objectKey: string;
-  expiresAt: Date;
+  stream: Readable;
+  contentType: string;
+  sizeBytes: number;
 }
 
-export interface SignedDownloadResult {
-  downloadUrl: string;
-  expiresAt: Date;
+export interface DownloadParams {
+  objectKey: string;
+  range?: string;
+}
+
+export interface DownloadResult {
+  stream: Readable;
+  contentType: string;
+  sizeBytes: bigint;
+  statusCode: number;
+  contentRange?: string;
 }
 
 export interface ObjectInfo {
@@ -17,21 +27,9 @@ export interface ObjectInfo {
 }
 
 export interface StorageAdapter {
-  createSignedUpload(params: {
-    objectKey: string;
-    contentType: string;
-    maxSizeBytes: number;
-    ttlSeconds: number;
-  }): Promise<SignedUploadResult>;
-
-  createSignedDownload(params: {
-    objectKey: string;
-    filename: string;
-    ttlSeconds: number;
-  }): Promise<SignedDownloadResult>;
-
+  upload(params: UploadParams): Promise<void>;
+  download(params: DownloadParams): Promise<DownloadResult>;
   headObject(params: { objectKey: string }): Promise<ObjectInfo | null>;
-
   deleteObject(params: { objectKey: string }): Promise<void>;
 }
 

@@ -6,27 +6,22 @@ import {
   CreateBucketCommand,
   HeadBucketCommand,
   PutBucketPolicyCommand,
+  PutObjectCommand,
+  GetObjectCommand,
 } from '@aws-sdk/client-s3';
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
+import type { Readable } from 'stream';
 import type {
   StorageAdapter,
-  SignedUploadResult,
-  SignedDownloadResult,
+  UploadParams,
+  DownloadParams,
+  DownloadResult,
   ObjectInfo,
 } from '../storage.interface';
 
 @Injectable()
 export class MinioAdapter implements StorageAdapter, OnModuleInit {
   private readonly logger = new Logger(MinioAdapter.name);
-  /** Used for all internal S3 API calls (headObject, deleteObject, bucket ops). */
   private readonly client: S3Client;
-  /**
-   * Used only for generating presigned URLs. Configured with the public endpoint
-   * so the signed host matches the URL the browser uses. Operations client uses
-   * the internal endpoint to avoid going through Traefik.
-   */
-  private readonly presignClient: S3Client;
   private readonly bucket: string;
 
   constructor() {
@@ -35,31 +30,16 @@ export class MinioAdapter implements StorageAdapter, OnModuleInit {
     const useSsl = process.env['MINIO_USE_SSL'] === 'true';
     const accessKey = process.env['MINIO_ACCESS_KEY'] ?? '';
     const secretKey = process.env['MINIO_SECRET_KEY'] ?? '';
-    const publicUrl = (process.env['MINIO_PUBLIC_URL'] ?? `http://${endpoint}:${port}`).replace(
-      /\/$/,
-      '',
-    );
 
     this.bucket = process.env['MINIO_BUCKET'] ?? 'nexus-files';
 
-    const sharedConfig = {
+    this.client = new S3Client({
       region: 'us-east-1',
       credentials: { accessKeyId: accessKey, secretAccessKey: secretKey },
       forcePathStyle: true,
       requestChecksumCalculation: 'WHEN_REQUIRED' as const,
       responseChecksumValidation: 'WHEN_REQUIRED' as const,
-    };
-
-    this.client = new S3Client({
-      ...sharedConfig,
       endpoint: `${useSsl ? 'https' : 'http'}://${endpoint}:${port}`,
-    });
-
-    // Presign client uses the public URL so the Host in the signature matches
-    // what the browser sends when it PUTs/GETs via the presigned URL.
-    this.presignClient = new S3Client({
-      ...sharedConfig,
-      endpoint: publicUrl,
     });
   }
 
@@ -67,49 +47,36 @@ export class MinioAdapter implements StorageAdapter, OnModuleInit {
     await this.ensureBucketExists();
   }
 
-  async createSignedUpload(params: {
-    objectKey: string;
-    contentType: string;
-    maxSizeBytes: number;
-    ttlSeconds: number;
-  }): Promise<SignedUploadResult> {
-    const command = new PutObjectCommand({
-      Bucket: this.bucket,
-      Key: params.objectKey,
-      ContentType: params.contentType,
-    });
-
-    const uploadUrl = await getSignedUrl(this.presignClient, command, {
-      expiresIn: params.ttlSeconds,
-    });
-    const expiresAt = new Date(Date.now() + params.ttlSeconds * 1000);
-
-    return {
-      uploadUrl,
-      requiredHeaders: { 'Content-Type': params.contentType },
-      objectKey: params.objectKey,
-      expiresAt,
-    };
+  async upload(params: UploadParams): Promise<void> {
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: params.objectKey,
+        Body: params.stream,
+        ContentType: params.contentType,
+        // ContentLength is required — omitting it causes the SDK to buffer
+        // the entire stream to determine size before sending.
+        ContentLength: params.sizeBytes,
+      }),
+    );
   }
 
-  async createSignedDownload(params: {
-    objectKey: string;
-    filename: string;
-    ttlSeconds: number;
-  }): Promise<SignedDownloadResult> {
-    const encodedFilename = encodeURIComponent(params.filename);
-    const command = new GetObjectCommand({
-      Bucket: this.bucket,
-      Key: params.objectKey,
-      ResponseContentDisposition: `attachment; filename="${encodedFilename}"`,
-    });
+  async download(params: DownloadParams): Promise<DownloadResult> {
+    const resp = await this.client.send(
+      new GetObjectCommand({
+        Bucket: this.bucket,
+        Key: params.objectKey,
+        ...(params.range ? { Range: params.range } : {}),
+      }),
+    );
 
-    const downloadUrl = await getSignedUrl(this.presignClient, command, {
-      expiresIn: params.ttlSeconds,
-    });
-    const expiresAt = new Date(Date.now() + params.ttlSeconds * 1000);
-
-    return { downloadUrl, expiresAt };
+    return {
+      stream: resp.Body as unknown as Readable,
+      contentType: resp.ContentType ?? 'application/octet-stream',
+      sizeBytes: BigInt(resp.ContentLength ?? 0),
+      statusCode: params.range ? 206 : 200,
+      ...(resp.ContentRange ? { contentRange: resp.ContentRange } : {}),
+    };
   }
 
   async headObject(params: { objectKey: string }): Promise<ObjectInfo | null> {
@@ -147,16 +114,9 @@ export class MinioAdapter implements StorageAdapter, OnModuleInit {
       }
     }
 
-    // Apply a private bucket policy on creation. MinIO defaults to private buckets,
-    // but an explicit empty policy locks that in — no public Allow statement can
-    // accidentally be inherited. Presigned URLs are authenticated via HMAC and are
-    // unaffected by this policy.
     if (created) {
       try {
-        const privatePolicy = JSON.stringify({
-          Version: '2012-10-17',
-          Statement: [],
-        });
+        const privatePolicy = JSON.stringify({ Version: '2012-10-17', Statement: [] });
         await this.client.send(
           new PutBucketPolicyCommand({ Bucket: this.bucket, Policy: privatePolicy }),
         );
@@ -166,7 +126,6 @@ export class MinioAdapter implements StorageAdapter, OnModuleInit {
       }
     }
   }
-
 }
 
 function isS3NotFound(err: unknown): boolean {

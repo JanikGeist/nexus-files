@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { BLOCKED_MIME_PREFIXES } from '../src/files/dto/create-upload-session.dto';
+import { BLOCKED_MIME_PREFIXES } from '../src/files/upload.service';
 
 /**
  * Mirrors the validateMimeType logic from UploadService.

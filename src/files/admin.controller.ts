@@ -3,12 +3,15 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   Param,
   Patch,
   Post,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { AdminGuard } from '../authz/admin.guard';
 import { FoldersService } from '../folders/folders.service';
 import { FilesService } from './files.service';
@@ -44,8 +47,8 @@ export class AdminController {
   }
 
   @Patch('folders/:id')
-  renameFolder(@Param('id') id: string, @Body() dto: UpdateFolderDto) {
-    return this.folders.adminRename(id, dto);
+  updateFolder(@Param('id') id: string, @Body() dto: UpdateFolderDto) {
+    return this.folders.adminUpdate(id, dto);
   }
 
   @Delete('folders/:id')
@@ -68,6 +71,23 @@ export class AdminController {
   @Get('files/:id/download-url')
   getFileDownloadUrl(@Param('id') id: string) {
     return this.files.adminGetDownloadUrl(id);
+  }
+
+  @Get('files/:id/content')
+  async streamContent(
+    @Param('id') id: string,
+    @Headers('range') range: string | undefined,
+    @Res() res: Response,
+  ) {
+    const result = await this.files.adminStreamDownload(id, range);
+    const encodedFilename = encodeURIComponent(result.filename);
+    res.status(result.statusCode);
+    res.setHeader('Content-Type', result.contentType);
+    res.setHeader('Content-Length', result.sizeBytes.toString());
+    res.setHeader('Content-Disposition', `attachment; filename="${encodedFilename}"`);
+    res.setHeader('Accept-Ranges', 'bytes');
+    if (result.contentRange) res.setHeader('Content-Range', result.contentRange);
+    result.stream.pipe(res);
   }
 
   @Patch('files/:id')

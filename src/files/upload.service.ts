@@ -1,154 +1,116 @@
 import {
   BadRequestException,
-  ConflictException,
   ForbiddenException,
-  GoneException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
+  PayloadTooLargeException,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
-import type { File, UploadSession } from '@prisma/client';
+import type { Readable } from 'stream';
+import type { File } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { STORAGE_ADAPTER, type StorageAdapter } from '../storage/storage.interface';
-import { BLOCKED_MIME_PREFIXES } from './dto/create-upload-session.dto';
-import type { CreateUploadSessionDto } from './dto/create-upload-session.dto';
-import type { CompleteUploadDto } from './dto/complete-upload.dto';
 
-const UPLOAD_TTL_SECONDS = 10 * 60; // 10 minutes
+export const MAX_FILE_SIZE = 100 * 1024 * 1024; // 100 MB
 const STORAGE_BACKEND = 'minio';
 
-export interface UploadSessionResponse {
-  uploadId: string;
-  storageBackend: string;
-  objectKey: string;
-  signedUploadUrl: string;
-  requiredHeaders: Record<string, string>;
-  expiresAt: Date;
+/**
+ * MIME type prefixes that are blocked for security reasons.
+ * No AV scanner in v1 — block known executable/script classes by content type,
+ * and browser-renderable types that could enable stored XSS.
+ */
+export const BLOCKED_MIME_PREFIXES = [
+  // Executables and native code
+  'application/x-msdownload',
+  'application/x-executable',
+  'application/x-elf',
+  'application/x-mach-binary',
+  'application/x-dosexec',
+  'application/vnd.microsoft.portable-executable',
+  // Shell and scripting languages
+  'application/x-sh',
+  'application/x-shellscript',
+  'application/x-perl',
+  'application/x-python',
+  'application/x-ruby',
+  'application/x-bat',
+  'application/x-com',
+  'text/x-script',
+  'text/x-sh',
+  'text/x-shellscript',
+  // Server-side scripts
+  'application/x-php',
+  'application/x-httpd-php',
+  'text/x-php',
+  // Browser-renderable types — XSS risk if served directly
+  'text/html',
+  'image/svg+xml',
+  'application/javascript',
+  'application/x-javascript',
+  'text/javascript',
+];
+
+export interface UploadParams {
+  filename: string;
+  contentType: string;
+  sizeBytes: number;
+  folderId?: string;
 }
 
 @Injectable()
 export class UploadService {
+  private readonly logger = new Logger(UploadService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     @Inject(STORAGE_ADAPTER) private readonly storage: StorageAdapter,
   ) {}
 
-  async createSession(
-    ownerUserId: string,
-    dto: CreateUploadSessionDto,
-  ): Promise<UploadSessionResponse> {
-    this.validateMimeType(dto.contentType);
+  async upload(ownerUserId: string, params: UploadParams, stream: Readable): Promise<File> {
+    this.validateMimeType(params.contentType);
 
-    if (dto.folderId) {
-      await this.assertFolderOwnership(ownerUserId, dto.folderId);
-    }
-
-    const objectKey = `${ownerUserId}/${randomUUID()}`;
-    const expiresAt = new Date(Date.now() + UPLOAD_TTL_SECONDS * 1000);
-
-    const signed = await this.storage.createSignedUpload({
-      objectKey,
-      contentType: dto.contentType,
-      maxSizeBytes: dto.sizeBytes,
-      ttlSeconds: UPLOAD_TTL_SECONDS,
-    });
-
-    const session = await this.prisma.uploadSession.create({
-      data: {
-        ownerUserId,
-        folderId: dto.folderId ?? null,
-        filename: dto.filename.trim(),
-        declaredSize: dto.sizeBytes,
-        declaredType: dto.contentType,
-        storageBackend: STORAGE_BACKEND,
-        objectKey,
-        status: 'pending',
-        expiresAt,
-      },
-    });
-
-    return {
-      uploadId: session.id,
-      storageBackend: STORAGE_BACKEND,
-      objectKey,
-      signedUploadUrl: signed.uploadUrl,
-      requiredHeaders: signed.requiredHeaders,
-      expiresAt,
-    };
-  }
-
-  async complete(ownerUserId: string, uploadId: string, dto: CompleteUploadDto): Promise<File> {
-    const session = await this.getOwnedSession(ownerUserId, uploadId);
-
-    if (session.status !== 'pending') {
-      throw new ConflictException(`Upload session is already "${session.status}".`);
-    }
-
-    if (new Date() > session.expiresAt) {
-      await this.prisma.uploadSession.update({
-        where: { id: uploadId },
-        data: { status: 'expired' },
-      });
-      throw new GoneException('Upload session has expired.');
-    }
-
-    const objectInfo = await this.storage.headObject({ objectKey: session.objectKey });
-    if (!objectInfo) {
-      throw new BadRequestException('Object not found in storage. Complete the upload first.');
-    }
-
-    // Enforce declared size: the presigned PUT URL has no server-side size cap,
-    // so the client could upload more bytes than declared. Reject here and queue
-    // an immediate cleanup so the oversized object is not registered or retained.
-    if (objectInfo.sizeBytes > Number(session.declaredSize)) {
-      await this.prisma.$transaction([
-        this.prisma.uploadSession.update({
-          where: { id: uploadId },
-          data: { status: 'rejected' },
-        }),
-        this.prisma.deletionJob.create({
-          data: {
-            resourceType: 'file',
-            resourceId: uploadId,
-            objectKey: session.objectKey,
-            storageBackend: session.storageBackend,
-            hardDeleteAfter: new Date(), // immediate
-          },
-        }),
-      ]);
-      throw new BadRequestException(
-        `Uploaded file (${objectInfo.sizeBytes} bytes) exceeds the declared size (${Number(session.declaredSize)} bytes).`,
+    if (params.sizeBytes > MAX_FILE_SIZE) {
+      throw new PayloadTooLargeException(
+        `File size ${params.sizeBytes} exceeds the maximum allowed size of ${MAX_FILE_SIZE} bytes.`,
       );
     }
 
-    const [file] = await this.prisma.$transaction([
-      this.prisma.file.create({
+    if (params.folderId) {
+      await this.assertFolderOwnership(ownerUserId, params.folderId);
+    }
+
+    const objectKey = `${ownerUserId}/${randomUUID()}`;
+
+    await this.storage.upload({
+      objectKey,
+      stream,
+      contentType: params.contentType,
+      sizeBytes: params.sizeBytes,
+    });
+
+    // If the DB write fails after a successful storage upload, clean up the orphaned object.
+    try {
+      return await this.prisma.file.create({
         data: {
           ownerUserId,
-          folderId: session.folderId ?? null,
-          filename: session.filename,
-          sizeBytes: BigInt(objectInfo.sizeBytes),
-          contentType: session.declaredType,
-          checksumSha256: dto.checksumSha256 ?? null,
-          storageBackend: session.storageBackend,
-          objectKey: session.objectKey,
+          folderId: params.folderId ?? null,
+          filename: params.filename.trim(),
+          sizeBytes: BigInt(params.sizeBytes),
+          contentType: params.contentType,
+          storageBackend: STORAGE_BACKEND,
+          objectKey,
         },
-      }),
-      this.prisma.uploadSession.update({
-        where: { id: uploadId },
-        data: { status: 'completed' },
-      }),
-    ]);
-
-    return file;
-  }
-
-  private async getOwnedSession(ownerUserId: string, id: string): Promise<UploadSession> {
-    const session = await this.prisma.uploadSession.findFirst({ where: { id } });
-    if (!session) throw new NotFoundException('Upload session not found');
-    if (session.ownerUserId !== ownerUserId) throw new ForbiddenException('Access denied');
-    return session;
+      });
+    } catch (err) {
+      await this.storage.deleteObject({ objectKey }).catch((cleanupErr: unknown) => {
+        this.logger.error(
+          `Failed to clean up orphaned object ${objectKey} after DB error: ${String(cleanupErr)}`,
+        );
+      });
+      throw err;
+    }
   }
 
   private async assertFolderOwnership(ownerUserId: string, folderId: string): Promise<void> {
@@ -166,4 +128,10 @@ export class UploadService {
       }
     }
   }
+}
+
+export function assertFolderAccess(folder: unknown, ownerUserId: string): void {
+  if (!folder) throw new NotFoundException('Folder not found');
+  const f = folder as { ownerUserId: string };
+  if (f.ownerUserId !== ownerUserId) throw new ForbiddenException('Access denied');
 }
