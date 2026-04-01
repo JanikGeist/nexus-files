@@ -3,6 +3,8 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Patch,
   Post,
@@ -16,6 +18,8 @@ import { FoldersService } from './folders.service';
 import { CreateFolderDto } from './dto/create-folder.dto';
 import { UpdateFolderDto } from './dto/update-folder.dto';
 import { ListChildrenQueryDto } from './dto/list-children-query.dto';
+import { BulkFolderIdsDto } from './dto/bulk-folder-ids.dto';
+import { BulkMoveFoldersDto } from './dto/bulk-move-folders.dto';
 
 @Controller('folders')
 @UseGuards(ForwardedIdentityGuard)
@@ -30,6 +34,19 @@ export class FoldersController {
   @Get('root')
   listRoot(@CurrentIdentity() identity: Identity, @Query() query: ListChildrenQueryDto) {
     return this.folders.listRootFolders(identity.userId, query.cursor, query.limit ?? 50);
+  }
+
+  // Bulk routes must come before /:id to avoid "bulk" being matched as a param
+  @Delete('bulk')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  bulkDelete(@CurrentIdentity() identity: Identity, @Body() dto: BulkFolderIdsDto) {
+    return this.folders.bulkDelete(identity.userId, dto.ids);
+  }
+
+  @Patch('bulk/move')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  bulkMove(@CurrentIdentity() identity: Identity, @Body() dto: BulkMoveFoldersDto) {
+    return this.folders.bulkMove(identity.userId, dto.ids, dto.parentId ?? null);
   }
 
   @Get(':id')
@@ -47,12 +64,12 @@ export class FoldersController {
   }
 
   @Patch(':id')
-  rename(
+  update(
     @CurrentIdentity() identity: Identity,
     @Param('id') id: string,
     @Body() dto: UpdateFolderDto,
   ) {
-    return this.folders.rename(identity.userId, id, dto);
+    return this.folders.update(identity.userId, id, dto);
   }
 
   @Delete(':id')

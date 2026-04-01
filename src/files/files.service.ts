@@ -79,6 +79,56 @@ export class FilesService {
     return { items: page, nextCursor };
   }
 
+  // --- Bulk operations ---
+
+  async bulkDelete(ownerUserId: string, ids: string[]): Promise<void> {
+    const files = await this.prisma.file.findMany({
+      where: { id: { in: ids }, ownerUserId, deletedAt: null },
+      select: { id: true, objectKey: true, storageBackend: true },
+    });
+    if (files.length !== ids.length) {
+      throw new NotFoundException('One or more files not found');
+    }
+
+    const now = new Date();
+    const hardDeleteAfter = new Date(Date.now() + RETENTION_DAYS * 24 * 60 * 60 * 1000);
+
+    await this.prisma.$transaction([
+      this.prisma.file.updateMany({
+        where: { id: { in: ids } },
+        data: { deletedAt: now },
+      }),
+      this.prisma.deletionJob.createMany({
+        data: files.map((f) => ({
+          resourceType: 'file',
+          resourceId: f.id,
+          objectKey: f.objectKey,
+          storageBackend: f.storageBackend,
+          hardDeleteAfter,
+        })),
+      }),
+    ]);
+  }
+
+  async bulkMove(ownerUserId: string, ids: string[], folderId: string | null): Promise<void> {
+    const files = await this.prisma.file.findMany({
+      where: { id: { in: ids }, ownerUserId, deletedAt: null },
+      select: { id: true },
+    });
+    if (files.length !== ids.length) {
+      throw new NotFoundException('One or more files not found');
+    }
+
+    if (folderId !== null) {
+      await this.assertFolderOwnership(ownerUserId, folderId);
+    }
+
+    await this.prisma.file.updateMany({
+      where: { id: { in: ids } },
+      data: { folderId },
+    });
+  }
+
   // --- Admin operations ---
 
   async adminGet(id: string): Promise<File> {

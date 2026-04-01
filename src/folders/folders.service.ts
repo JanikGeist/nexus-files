@@ -89,17 +89,33 @@ export class FoldersService {
     return { items: page, nextCursor };
   }
 
-  async rename(ownerUserId: string, id: string, dto: UpdateFolderDto): Promise<Folder> {
+  async update(ownerUserId: string, id: string, dto: UpdateFolderDto): Promise<Folder> {
     const folder = await this.getOwnedFolder(ownerUserId, id);
+    const data: Prisma.FolderUncheckedUpdateInput = {};
 
-    if (folder.name.toLowerCase() !== dto.name.trim().toLowerCase()) {
-      await this.assertNameAvailable(ownerUserId, folder.parentId, dto.name);
+    const targetParentId = dto.parentId !== undefined ? dto.parentId : folder.parentId;
+    const targetName = dto.name !== undefined ? dto.name.trim() : folder.name;
+
+    const isMoving = dto.parentId !== undefined && dto.parentId !== folder.parentId;
+    const isRenaming =
+      dto.name !== undefined && targetName.toLowerCase() !== folder.name.toLowerCase();
+
+    if (isMoving) {
+      const newParentId = dto.parentId as string | null;
+      if (newParentId !== null) {
+        await this.getOwnedFolder(ownerUserId, newParentId);
+        await this.assertNoCycle(id, newParentId);
+      }
+      data.parentId = newParentId;
     }
 
-    return this.prisma.folder.update({
-      where: { id },
-      data: { name: dto.name.trim() },
-    });
+    if (isMoving || isRenaming) {
+      await this.assertNameAvailable(ownerUserId, targetParentId, targetName);
+    }
+
+    if (dto.name !== undefined) data.name = targetName;
+
+    return this.prisma.folder.update({ where: { id }, data });
   }
 
   async softDelete(ownerUserId: string, id: string, recursive: boolean): Promise<void> {
@@ -134,6 +150,49 @@ export class FoldersService {
         }),
       ]);
     }
+  }
+
+  // --- Bulk operations ---
+
+  async bulkDelete(ownerUserId: string, ids: string[]): Promise<void> {
+    const found = await this.prisma.folder.findMany({
+      where: { id: { in: ids }, ownerUserId, deletedAt: null },
+      select: { id: true },
+    });
+    if (found.length !== ids.length) {
+      throw new NotFoundException('One or more folders not found');
+    }
+
+    const now = new Date();
+    const hardDeleteAfter = new Date(Date.now() + RETENTION_DAYS * 24 * 60 * 60 * 1000);
+
+    await this.prisma.$transaction(async (tx) => {
+      for (const id of ids) {
+        await this.softDeleteRecursive(tx, id, now, hardDeleteAfter);
+      }
+    });
+  }
+
+  async bulkMove(ownerUserId: string, ids: string[], parentId: string | null): Promise<void> {
+    const found = await this.prisma.folder.findMany({
+      where: { id: { in: ids }, ownerUserId, deletedAt: null },
+      select: { id: true },
+    });
+    if (found.length !== ids.length) {
+      throw new NotFoundException('One or more folders not found');
+    }
+
+    if (parentId !== null) {
+      await this.getOwnedFolder(ownerUserId, parentId);
+      for (const id of ids) {
+        await this.assertNoCycle(id, parentId);
+      }
+    }
+
+    await this.prisma.folder.updateMany({
+      where: { id: { in: ids } },
+      data: { parentId },
+    });
   }
 
   // --- Admin operations (cross-user, no ownership check) ---
@@ -199,12 +258,33 @@ export class FoldersService {
     });
   }
 
-  async adminRename(id: string, dto: UpdateFolderDto): Promise<Folder> {
+  async adminUpdate(id: string, dto: UpdateFolderDto): Promise<Folder> {
     const folder = await this.adminGet(id);
-    if (folder.name.toLowerCase() !== dto.name.trim().toLowerCase()) {
-      await this.assertNameAvailable(folder.ownerUserId, folder.parentId, dto.name);
+    const data: Prisma.FolderUncheckedUpdateInput = {};
+
+    const targetParentId = dto.parentId !== undefined ? dto.parentId : folder.parentId;
+    const targetName = dto.name !== undefined ? dto.name.trim() : folder.name;
+
+    const isMoving = dto.parentId !== undefined && dto.parentId !== folder.parentId;
+    const isRenaming =
+      dto.name !== undefined && targetName.toLowerCase() !== folder.name.toLowerCase();
+
+    if (isMoving) {
+      const newParentId = dto.parentId as string | null;
+      if (newParentId !== null) {
+        await this.adminGet(newParentId);
+        await this.assertNoCycle(id, newParentId);
+      }
+      data.parentId = newParentId;
     }
-    return this.prisma.folder.update({ where: { id }, data: { name: dto.name.trim() } });
+
+    if (isMoving || isRenaming) {
+      await this.assertNameAvailable(folder.ownerUserId, targetParentId, targetName);
+    }
+
+    if (dto.name !== undefined) data.name = targetName;
+
+    return this.prisma.folder.update({ where: { id }, data });
   }
 
   async adminSoftDelete(id: string, recursive: boolean): Promise<void> {
