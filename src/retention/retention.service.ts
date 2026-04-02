@@ -92,5 +92,4 @@ export class RetentionService {
       where: { id: folderId, deletedAt: { not: null } },
     });
   }
-
 }

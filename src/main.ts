@@ -7,9 +7,7 @@ import { AppModule } from './app.module';
 
 // Prisma maps size_bytes to BigInt; JSON.stringify doesn't handle BigInt natively.
 // Serializing as a string preserves precision for very large files (> 2^53 bytes).
-(BigInt.prototype as unknown as { toJSON: () => string }).toJSON = function (
-  this: bigint,
-): string {
+(BigInt.prototype as unknown as { toJSON: () => string }).toJSON = function (this: bigint): string {
   return this.toString();
 };
 
