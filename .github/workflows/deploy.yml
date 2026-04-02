@@ -1,24 +1,6 @@
-name: Deploy
+# Superseded by ci-cd.yml
+# Safe to delete once this change is merged.
+name: Deploy (legacy)
 
 on:
-  push:
-    branches: [main]
-
-jobs:
-  deploy:
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Deploy to VPS
-        uses: appleboy/ssh-action@v1
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_KEY }}
-          script: |
-            cd ~/nexus-files
-            git pull
-            docker compose build
-            docker compose up -d
+  workflow_dispatch:

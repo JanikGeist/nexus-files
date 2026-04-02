@@ -139,8 +139,8 @@ export class FoldersService {
     const now = new Date();
 
     if (recursive) {
-      await this.prisma.$transaction(
-        (tx) => this.softDeleteRecursive(tx, id, now, hardDeleteAfter),
+      await this.prisma.$transaction((tx) =>
+        this.softDeleteRecursive(tx, id, now, hardDeleteAfter),
       );
     } else {
       await this.prisma.$transaction([
@@ -308,8 +308,8 @@ export class FoldersService {
     const now = new Date();
 
     if (recursive) {
-      await this.prisma.$transaction(
-        (tx) => this.softDeleteRecursive(tx, folder.id, now, hardDeleteAfter),
+      await this.prisma.$transaction((tx) =>
+        this.softDeleteRecursive(tx, folder.id, now, hardDeleteAfter),
       );
     } else {
       await this.prisma.$transaction([

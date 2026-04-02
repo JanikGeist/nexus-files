@@ -1,34 +1,6 @@
-name: CI
+# Superseded by ci-cd.yml — kept to avoid breaking existing PR checks until open PRs are merged.
+# Safe to delete once no open PRs reference this workflow.
+name: CI (legacy)
 
 on:
-  pull_request:
-    branches: [develop, main]
-
-jobs:
-  check:
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - run: npm ci
-
-      - name: Generate Prisma client
-        run: npm run prisma:generate
-
-      - name: Type check
-        run: npm run typecheck
-
-      - name: Lint
-        run: npm run lint:check
-
-      - name: Format
-        run: npm run format:check
-
-      - name: Test
-        run: npm test
+  workflow_dispatch:
