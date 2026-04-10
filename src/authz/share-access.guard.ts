@@ -1,0 +1,78 @@
+import {
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import * as jwt from 'jsonwebtoken';
+import type { Request } from 'express';
+
+export interface SharePermissions {
+  read: boolean;
+  write: boolean;
+  delete: boolean;
+  modify: boolean;
+}
+
+export interface ShareAccessClaims {
+  resourceId: string;
+  resourceType: string;
+  permissions: SharePermissions;
+}
+
+declare module 'express' {
+  interface Request {
+    shareAccess?: ShareAccessClaims;
+  }
+}
+
+/**
+ * Validates the X-Share-Access-Token header issued by nexus-sharing.
+ * Uses SHARING_JWT_SECRET — a dedicated secret separate from INTERNAL_JWT_SECRET.
+ * Attaches parsed claims to req.shareAccess for use in controllers/services.
+ *
+ * This guard does NOT validate that the token's resourceId matches the requested
+ * resource — that check is performed in the controller/service layer.
+ */
+@Injectable()
+export class ShareAccessGuard implements CanActivate {
+  canActivate(ctx: ExecutionContext): boolean {
+    const req = ctx.switchToHttp().getRequest<Request>();
+    const tokenHeader = req.headers['x-share-access-token'];
+
+    if (!tokenHeader || typeof tokenHeader !== 'string' || tokenHeader === '') {
+      throw new UnauthorizedException('Missing X-Share-Access-Token header');
+    }
+
+    const secret = process.env['SHARING_JWT_SECRET'];
+    if (!secret) throw new UnauthorizedException('Sharing JWT secret not configured');
+
+    let payload: { sub?: string; resourceType?: string; permissions?: SharePermissions };
+    try {
+      payload = jwt.verify(tokenHeader, secret, {
+        algorithms: ['HS256'],
+        issuer: 'nexus-sharing',
+        clockTolerance: 30,
+      }) as typeof payload;
+    } catch {
+      throw new UnauthorizedException('Invalid or expired share access token');
+    }
+
+    if (!payload.sub || !payload.resourceType || !payload.permissions) {
+      throw new UnauthorizedException('Malformed share access token');
+    }
+
+    if (!payload.permissions.read) {
+      throw new ForbiddenException('Share does not grant read access');
+    }
+
+    req.shareAccess = {
+      resourceId: payload.sub,
+      resourceType: payload.resourceType,
+      permissions: payload.permissions,
+    };
+
+    return true;
+  }
+}

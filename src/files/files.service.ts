@@ -169,6 +169,24 @@ export class FilesService {
     await this.scheduleDeletion(file);
   }
 
+  async adminListByFolderId(
+    folderId: string | null,
+    cursor: string | undefined,
+    limit: number,
+  ): Promise<FilePage> {
+    const items = await this.prisma.file.findMany({
+      where: { folderId: folderId ?? null, deletedAt: null },
+      take: limit + 1,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      orderBy: { filename: 'asc' },
+    });
+    const hasMore = items.length > limit;
+    const page = hasMore ? items.slice(0, limit) : items;
+    const lastItem = page[page.length - 1];
+    const nextCursor = hasMore && lastItem ? lastItem.id : null;
+    return { items: page, nextCursor };
+  }
+
   async adminListByUser(ownerUserId: string, query: ListFilesQueryDto): Promise<FilePage> {
     const items = await this.prisma.file.findMany({
       where: {

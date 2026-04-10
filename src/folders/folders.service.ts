@@ -203,6 +203,26 @@ export class FoldersService {
     return folder;
   }
 
+  /**
+   * Returns true if `folderId` equals `ancestorId` or is a descendant of it.
+   * Walks up the parent chain up to 20 levels to guard against cycles.
+   */
+  async isDescendantOf(folderId: string, ancestorId: string): Promise<boolean> {
+    if (folderId === ancestorId) return true;
+    let currentId: string | null = folderId;
+    for (let depth = 0; depth < 20; depth++) {
+      const row: { parentId: string | null } | null = await this.prisma.folder.findFirst({
+        where: { id: currentId!, deletedAt: null },
+        select: { parentId: true },
+      });
+      if (!row) return false;
+      if (row.parentId === ancestorId) return true;
+      if (row.parentId === null) return false;
+      currentId = row.parentId;
+    }
+    return false;
+  }
+
   async adminListRootFolders(
     ownerUserId: string,
     cursor: string | undefined,
