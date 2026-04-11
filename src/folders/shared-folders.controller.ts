@@ -102,11 +102,7 @@ export class SharedFoldersController {
    * Returns metadata for a specific file inside the shared folder tree.
    */
   @Get(':id/files/:fileId')
-  async getFile(
-    @Req() req: Request,
-    @Param('id') id: string,
-    @Param('fileId') fileId: string,
-  ) {
+  async getFile(@Req() req: Request, @Param('id') id: string, @Param('fileId') fileId: string) {
     await this.assertFolderAccess(req, id);
     const file = await this.files.adminGet(fileId);
     await this.assertFileInFolder(file.folderId, req);
@@ -179,7 +175,9 @@ export class SharedFoldersController {
     const rawSize = sizeBytesQuery ?? contentLengthHeader;
     const sizeBytes = parseInt(rawSize ?? '', 10);
     if (!rawSize || isNaN(sizeBytes) || sizeBytes <= 0) {
-      throw new BadRequestException('Query param "sizeBytes" or header "Content-Length" must be a positive integer.');
+      throw new BadRequestException(
+        'Query param "sizeBytes" or header "Content-Length" must be a positive integer.',
+      );
     }
     if (!contentType) {
       throw new BadRequestException('Header "Content-Type" is required.');
@@ -224,11 +222,7 @@ export class SharedFoldersController {
    */
   @Delete(':id/files/:fileId')
   @HttpCode(HttpStatus.NO_CONTENT)
-  async deleteFile(
-    @Req() req: Request,
-    @Param('id') id: string,
-    @Param('fileId') fileId: string,
-  ) {
+  async deleteFile(@Req() req: Request, @Param('id') id: string, @Param('fileId') fileId: string) {
     await this.assertFolderAccess(req, id);
     const file = await this.files.adminGet(fileId);
     await this.assertFileInFolder(file.folderId, req);

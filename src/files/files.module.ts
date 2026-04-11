@@ -13,7 +13,13 @@ import { FoldersModule } from '../folders/folders.module';
 @Module({
   imports: [AuthzModule, StorageModule, FoldersModule],
   providers: [FilesService, UploadService],
-  controllers: [FilesController, UploadsController, AdminController, SharedFilesController, SharedFoldersController],
+  controllers: [
+    FilesController,
+    UploadsController,
+    AdminController,
+    SharedFilesController,
+    SharedFoldersController,
+  ],
   exports: [FilesService],
 })
 export class FilesModule {}

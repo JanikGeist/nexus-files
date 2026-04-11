@@ -72,7 +72,9 @@ describe('SharedFoldersController', () => {
       adminStreamDownload: jest.fn(),
     } as unknown as jest.Mocked<FilesService>;
 
-    const uploadsService = { upload: jest.fn() } as unknown as jest.Mocked<import('../src/files/upload.service').UploadService>;
+    const uploadsService = { upload: jest.fn() } as unknown as jest.Mocked<
+      import('../src/files/upload.service').UploadService
+    >;
     controller = new SharedFoldersController(foldersService, filesService, uploadsService);
   });
 

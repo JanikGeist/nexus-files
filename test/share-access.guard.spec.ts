@@ -130,9 +130,9 @@ describe('ShareAccessGuard', () => {
       'internal-different-secret',
       { algorithm: 'HS256', issuer: 'nexus-sharing', expiresIn: '5m' },
     );
-    expect(() =>
-      guard.canActivate(makeCtx({ 'x-share-access-token': badToken })),
-    ).toThrow(UnauthorizedException);
+    expect(() => guard.canActivate(makeCtx({ 'x-share-access-token': badToken }))).toThrow(
+      UnauthorizedException,
+    );
 
     delete process.env['INTERNAL_JWT_SECRET'];
   });
