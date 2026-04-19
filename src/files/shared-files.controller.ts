@@ -119,7 +119,7 @@ export class SharedFilesController {
       ? `${actor} deleted your shared file "${filename}".`
       : `${actor} renamed or moved your shared file "${filename}".`;
     this.notifications
-      .send({ recipientUserId: a.ownerUserId, title, body, channels: a.notifyChannels })
+      .send({ recipientUserId: a.ownerUserId, title, body, channels: a.notifyChannels, contextKey: a.shareId ?? undefined, channelRateLimits: a.notifyRateLimits })
       .catch(() => undefined);
   }
 }

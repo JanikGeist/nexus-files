@@ -201,7 +201,7 @@ export class SharedFoldersController {
       const actor = a.actorUsername ?? 'Someone';
       const body = `${actor} uploaded "${result.filename}" to your shared folder "${folder.name}".`;
       this.notifications
-        .send({ recipientUserId: a.ownerUserId, title: 'File uploaded', body, channels: a.notifyChannels })
+        .send({ recipientUserId: a.ownerUserId, title: 'File uploaded', body, channels: a.notifyChannels, contextKey: a.shareId ?? undefined, channelRateLimits: a.notifyRateLimits })
         .catch(() => undefined);
     }
     return result;
@@ -306,7 +306,7 @@ export class SharedFoldersController {
       ? `${actor} deleted "${entityName}" from your shared folder.`
       : `${actor} renamed or moved "${entityName}" in your shared folder.`;
     this.notifications
-      .send({ recipientUserId: a.ownerUserId, title, body, channels: a.notifyChannels })
+      .send({ recipientUserId: a.ownerUserId, title, body, channels: a.notifyChannels, contextKey: a.shareId ?? undefined, channelRateLimits: a.notifyRateLimits })
       .catch(() => undefined);
   }
 }

@@ -6,6 +6,8 @@ export interface NotificationPayload {
   title: string;
   body: string;
   channels: string[];
+  contextKey?: string;
+  channelRateLimits?: Record<string, number | null>;
 }
 
 interface InternalSendDto {
@@ -13,6 +15,8 @@ interface InternalSendDto {
   recipientUserId: string;
   channels: string[];
   message: { title: string; body: string };
+  contextKey?: string;
+  channelRateLimits?: Record<string, number | null>;
 }
 
 @Injectable()
@@ -35,6 +39,8 @@ export class NotificationClientService {
         recipientUserId: payload.recipientUserId,
         channels: payload.channels,
         message: { title: payload.title, body: payload.body },
+        ...(payload.contextKey ? { contextKey: payload.contextKey } : {}),
+        ...(payload.channelRateLimits ? { channelRateLimits: payload.channelRateLimits } : {}),
       };
       const res = await fetch(`${baseUrl}/internal/notifications`, {
         method: 'POST',
