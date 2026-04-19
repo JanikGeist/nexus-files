@@ -72,7 +72,7 @@ export class SharedFilesController {
     this.assertFileToken(req, id);
     this.assertPermission(req, 'modify', 'Renaming and moving require modify permission');
     const result = await this.files.adminUpdate(id, dto);
-    this.maybeNotify(req, 'modify', `A file was renamed or moved in your share`);
+    this.maybeNotify(req, 'modify', result.filename);
     return result;
   }
 
@@ -81,8 +81,9 @@ export class SharedFilesController {
   async softDelete(@Req() req: Request, @Param('id') id: string) {
     this.assertFileToken(req, id);
     this.assertPermission(req, 'delete', 'Deleting requires delete permission');
+    const file = await this.files.adminGet(id);
     await this.files.adminSoftDelete(id);
-    this.maybeNotify(req, 'delete', `A file was deleted from your share`);
+    this.maybeNotify(req, 'delete', file.filename);
   }
 
   private assertFileToken(req: Request, requestedId: string): void {
@@ -107,13 +108,18 @@ export class SharedFilesController {
     }
   }
 
-  private maybeNotify(req: Request, event: 'delete' | 'modify', body: string): void {
+  private maybeNotify(req: Request, event: 'delete' | 'modify', filename: string): void {
     const a = req.shareAccess;
     if (!a || !a.ownerUserId || a.actorUserId === a.ownerUserId) return;
     const shouldSend = event === 'delete' ? a.notifyOnDelete : a.notifyOnModify;
     if (!shouldSend) return;
+    const actor = a.actorUsername ?? 'Someone';
+    const title = event === 'delete' ? 'File deleted' : 'File renamed or moved';
+    const body = event === 'delete'
+      ? `${actor} deleted your shared file "${filename}".`
+      : `${actor} renamed or moved your shared file "${filename}".`;
     this.notifications
-      .send({ recipientUserId: a.ownerUserId, title: 'Share activity', body, channels: a.notifyChannels })
+      .send({ recipientUserId: a.ownerUserId, title, body, channels: a.notifyChannels })
       .catch(() => undefined);
   }
 }

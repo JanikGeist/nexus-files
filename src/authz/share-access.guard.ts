@@ -20,6 +20,7 @@ export interface ShareAccessClaims {
   resourceType: string;
   permissions: SharePermissions;
   actorUserId: string | null;
+  actorUsername: string | null;
   ownerUserId: string | null;
   notifyOnUpload: boolean;
   notifyOnDelete: boolean;
@@ -59,6 +60,7 @@ export class ShareAccessGuard implements CanActivate {
       resourceType?: string;
       permissions?: SharePermissions;
       actorId?: string;
+      actorUsername?: string;
       ownerUserId?: string;
       notifyOnUpload?: boolean;
       notifyOnDelete?: boolean;
@@ -88,6 +90,7 @@ export class ShareAccessGuard implements CanActivate {
       resourceType: payload.resourceType,
       permissions: payload.permissions,
       actorUserId: payload.actorId ?? null,
+      actorUsername: payload.actorUsername ?? null,
       ownerUserId: payload.ownerUserId ?? null,
       notifyOnUpload: payload.notifyOnUpload ?? false,
       notifyOnDelete: payload.notifyOnDelete ?? false,

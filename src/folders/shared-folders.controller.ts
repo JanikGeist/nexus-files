@@ -72,7 +72,7 @@ export class SharedFoldersController {
       await this.assertFolderAccess(req, dto.parentId);
     }
     const result = await this.folders.adminUpdate(id, dto);
-    this.maybeNotify(req, 'modify', 'A folder was renamed or moved in your share');
+    this.maybeNotify(req, 'modify', result.name);
     return result;
   }
 
@@ -81,8 +81,9 @@ export class SharedFoldersController {
   async softDelete(@Req() req: Request, @Param('id') id: string) {
     await this.assertFolderAccess(req, id);
     this.assertPermission(req, 'delete', 'Deleting requires delete permission');
+    const folder = await this.folders.adminGet(id);
     await this.folders.adminSoftDelete(id, false);
-    this.maybeNotify(req, 'delete', 'A folder was deleted from your share');
+    this.maybeNotify(req, 'delete', folder.name);
   }
 
   // ── File endpoints (folder-scoped token) ─────────────────────────────────
@@ -202,8 +203,10 @@ export class SharedFoldersController {
       a.notifyOnUpload &&
       !this.notifications.isUploadCoolingDown(a.ownerUserId, id)
     ) {
+      const actor = a.actorUsername ?? 'Someone';
+      const body = `${actor} uploaded "${result.filename}" to your shared folder "${folder.name}".`;
       this.notifications
-        .send({ recipientUserId: a.ownerUserId, title: 'Share activity', body: 'A file was uploaded to your shared folder', channels: a.notifyChannels })
+        .send({ recipientUserId: a.ownerUserId, title: 'File uploaded', body, channels: a.notifyChannels })
         .catch(() => undefined);
     }
     return result;
@@ -231,7 +234,7 @@ export class SharedFoldersController {
       await this.assertFolderAccess(req, dto.folderId);
     }
     const result = await this.files.adminUpdate(fileId, dto);
-    this.maybeNotify(req, 'modify', 'A file was renamed or moved in your shared folder');
+    this.maybeNotify(req, 'modify', result.filename);
     return result;
   }
 
@@ -247,7 +250,7 @@ export class SharedFoldersController {
     await this.assertFileInFolder(file.folderId, req);
     this.assertPermission(req, 'delete', 'Deleting requires delete permission');
     await this.files.adminSoftDelete(fileId);
-    this.maybeNotify(req, 'delete', 'A file was deleted from your shared folder');
+    this.maybeNotify(req, 'delete', file.filename);
   }
 
   // ── Guards ────────────────────────────────────────────────────────────────
@@ -297,13 +300,18 @@ export class SharedFoldersController {
     }
   }
 
-  private maybeNotify(req: Request, event: 'delete' | 'modify', body: string): void {
+  private maybeNotify(req: Request, event: 'delete' | 'modify', entityName: string): void {
     const a = req.shareAccess;
     if (!a || !a.ownerUserId || a.actorUserId === a.ownerUserId) return;
     const shouldSend = event === 'delete' ? a.notifyOnDelete : a.notifyOnModify;
     if (!shouldSend) return;
+    const actor = a.actorUsername ?? 'Someone';
+    const title = event === 'delete' ? 'Item deleted' : 'Item renamed or moved';
+    const body = event === 'delete'
+      ? `${actor} deleted "${entityName}" from your shared folder.`
+      : `${actor} renamed or moved "${entityName}" in your shared folder.`;
     this.notifications
-      .send({ recipientUserId: a.ownerUserId, title: 'Share activity', body, channels: a.notifyChannels })
+      .send({ recipientUserId: a.ownerUserId, title, body, channels: a.notifyChannels })
       .catch(() => undefined);
   }
 }
