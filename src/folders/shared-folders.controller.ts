@@ -21,7 +21,7 @@ import { ShareAccessGuard } from '../authz/share-access.guard';
 import { FoldersService } from './folders.service';
 import { FilesService } from '../files/files.service';
 import { UploadService } from '../files/upload.service';
-import { NotificationClientService } from '../notifications/notification-client.service';
+import { NotificationBatcherService } from '../notifications/notification-batcher.service';
 import { UpdateFolderDto } from './dto/update-folder.dto';
 import { UpdateFileDto } from '../files/dto/update-file.dto';
 import { ListChildrenQueryDto } from './dto/list-children-query.dto';
@@ -40,7 +40,7 @@ export class SharedFoldersController {
     private readonly folders: FoldersService,
     private readonly files: FilesService,
     private readonly uploads: UploadService,
-    private readonly notifications: NotificationClientService,
+    private readonly batcher: NotificationBatcherService,
   ) {}
 
   // ── Folder endpoints ──────────────────────────────────────────────────────
@@ -198,11 +198,7 @@ export class SharedFoldersController {
     );
     const a = req.shareAccess!;
     if (a.ownerUserId && a.actorUserId !== a.ownerUserId && a.notifyOnUpload) {
-      const actor = a.actorUsername ?? 'Someone';
-      const body = `${actor} uploaded "${result.filename}" to your shared folder "${folder.name}".`;
-      this.notifications
-        .send({ recipientUserId: a.ownerUserId, title: 'File uploaded', body, channels: a.notifyChannels, contextKey: a.shareId ?? undefined, channelRateLimits: a.notifyRateLimits })
-        .catch(() => undefined);
+      this.batcher.schedule('upload', result.filename, a.actorUsername ?? 'Someone', folder.name, a.ownerUserId, a.shareId, a.notifyChannels, a.notifyRateLimits);
     }
     return result;
   }
@@ -300,13 +296,6 @@ export class SharedFoldersController {
     if (!a || !a.ownerUserId || a.actorUserId === a.ownerUserId) return;
     const shouldSend = event === 'delete' ? a.notifyOnDelete : a.notifyOnModify;
     if (!shouldSend) return;
-    const actor = a.actorUsername ?? 'Someone';
-    const title = event === 'delete' ? 'Item deleted' : 'Item renamed or moved';
-    const body = event === 'delete'
-      ? `${actor} deleted "${entityName}" from your shared folder.`
-      : `${actor} renamed or moved "${entityName}" in your shared folder.`;
-    this.notifications
-      .send({ recipientUserId: a.ownerUserId, title, body, channels: a.notifyChannels, contextKey: a.shareId ?? undefined, channelRateLimits: a.notifyRateLimits })
-      .catch(() => undefined);
+    this.batcher.schedule(event, entityName, a.actorUsername ?? 'Someone', null, a.ownerUserId, a.shareId, a.notifyChannels, a.notifyRateLimits);
   }
 }

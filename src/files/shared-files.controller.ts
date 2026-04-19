@@ -17,7 +17,7 @@ import type { Request, Response } from 'express';
 import { ShareAccessGuard } from '../authz/share-access.guard';
 import { FilesService } from './files.service';
 import { UpdateFileDto } from './dto/update-file.dto';
-import { NotificationClientService } from '../notifications/notification-client.service';
+import { NotificationBatcherService } from '../notifications/notification-batcher.service';
 
 /**
  * Handles access to files via nexus-sharing access JWTs (X-Share-Access-Token header).
@@ -32,7 +32,7 @@ import { NotificationClientService } from '../notifications/notification-client.
 export class SharedFilesController {
   constructor(
     private readonly files: FilesService,
-    private readonly notifications: NotificationClientService,
+    private readonly batcher: NotificationBatcherService,
   ) {}
 
   @Get(':id')
@@ -113,13 +113,6 @@ export class SharedFilesController {
     if (!a || !a.ownerUserId || a.actorUserId === a.ownerUserId) return;
     const shouldSend = event === 'delete' ? a.notifyOnDelete : a.notifyOnModify;
     if (!shouldSend) return;
-    const actor = a.actorUsername ?? 'Someone';
-    const title = event === 'delete' ? 'File deleted' : 'File renamed or moved';
-    const body = event === 'delete'
-      ? `${actor} deleted your shared file "${filename}".`
-      : `${actor} renamed or moved your shared file "${filename}".`;
-    this.notifications
-      .send({ recipientUserId: a.ownerUserId, title, body, channels: a.notifyChannels, contextKey: a.shareId ?? undefined, channelRateLimits: a.notifyRateLimits })
-      .catch(() => undefined);
+    this.batcher.schedule(event, filename, a.actorUsername ?? 'Someone', null, a.ownerUserId, a.shareId, a.notifyChannels, a.notifyRateLimits);
   }
 }
