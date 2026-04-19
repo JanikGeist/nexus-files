@@ -18,8 +18,6 @@ interface InternalSendDto {
 @Injectable()
 export class NotificationClientService {
   private readonly logger = new Logger(NotificationClientService.name);
-  private readonly uploadCooldowns = new Map<string, number>();
-  private readonly UPLOAD_COOLDOWN_MS = 15 * 60 * 1000;
 
   async send(payload: NotificationPayload): Promise<void> {
     const baseUrl = process.env['NEXUS_NOTIFICATIONS_INTERNAL_URL'];
@@ -49,14 +47,6 @@ export class NotificationClientService {
     } catch (err) {
       this.logger.warn(`Notification delivery error: ${(err as Error).message}`);
     }
-  }
-
-  isUploadCoolingDown(ownerUserId: string, folderId: string): boolean {
-    const key = `${ownerUserId}:${folderId}`;
-    const last = this.uploadCooldowns.get(key);
-    if (last && Date.now() - last < this.UPLOAD_COOLDOWN_MS) return true;
-    this.uploadCooldowns.set(key, Date.now());
-    return false;
   }
 
   private mintDelegationToken(): string | null {

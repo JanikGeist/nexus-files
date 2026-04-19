@@ -197,12 +197,7 @@ export class SharedFoldersController {
       req,
     );
     const a = req.shareAccess!;
-    if (
-      a.ownerUserId &&
-      a.actorUserId !== a.ownerUserId &&
-      a.notifyOnUpload &&
-      !this.notifications.isUploadCoolingDown(a.ownerUserId, id)
-    ) {
+    if (a.ownerUserId && a.actorUserId !== a.ownerUserId && a.notifyOnUpload) {
       const actor = a.actorUsername ?? 'Someone';
       const body = `${actor} uploaded "${result.filename}" to your shared folder "${folder.name}".`;
       this.notifications
