@@ -17,6 +17,7 @@ import type { Request, Response } from 'express';
 import { ShareAccessGuard } from '../authz/share-access.guard';
 import { FilesService } from './files.service';
 import { UpdateFileDto } from './dto/update-file.dto';
+import { NotificationClientService } from '../notifications/notification-client.service';
 
 /**
  * Handles access to files via nexus-sharing access JWTs (X-Share-Access-Token header).
@@ -29,7 +30,10 @@ import { UpdateFileDto } from './dto/update-file.dto';
 @Controller('shared/files')
 @UseGuards(ShareAccessGuard)
 export class SharedFilesController {
-  constructor(private readonly files: FilesService) {}
+  constructor(
+    private readonly files: FilesService,
+    private readonly notifications: NotificationClientService,
+  ) {}
 
   @Get(':id')
   async get(@Req() req: Request, @Param('id') id: string) {
@@ -67,7 +71,9 @@ export class SharedFilesController {
   async update(@Req() req: Request, @Param('id') id: string, @Body() dto: UpdateFileDto) {
     this.assertFileToken(req, id);
     this.assertPermission(req, 'modify', 'Renaming and moving require modify permission');
-    return this.files.adminUpdate(id, dto);
+    const result = await this.files.adminUpdate(id, dto);
+    this.maybeNotify(req, 'modify', `A file was renamed or moved in your share`);
+    return result;
   }
 
   @Delete(':id')
@@ -75,7 +81,8 @@ export class SharedFilesController {
   async softDelete(@Req() req: Request, @Param('id') id: string) {
     this.assertFileToken(req, id);
     this.assertPermission(req, 'delete', 'Deleting requires delete permission');
-    return this.files.adminSoftDelete(id);
+    await this.files.adminSoftDelete(id);
+    this.maybeNotify(req, 'delete', `A file was deleted from your share`);
   }
 
   private assertFileToken(req: Request, requestedId: string): void {
@@ -98,5 +105,15 @@ export class SharedFilesController {
     if (!access || !access.permissions[permission]) {
       throw new ForbiddenException(message);
     }
+  }
+
+  private maybeNotify(req: Request, event: 'delete' | 'modify', body: string): void {
+    const a = req.shareAccess;
+    if (!a || !a.ownerUserId || a.actorUserId === a.ownerUserId) return;
+    const shouldSend = event === 'delete' ? a.notifyOnDelete : a.notifyOnModify;
+    if (!shouldSend) return;
+    this.notifications
+      .send({ recipientUserId: a.ownerUserId, title: 'Share activity', body, channels: a.notifyChannels })
+      .catch(() => undefined);
   }
 }

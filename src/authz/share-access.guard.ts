@@ -19,6 +19,12 @@ export interface ShareAccessClaims {
   resourceId: string;
   resourceType: string;
   permissions: SharePermissions;
+  actorUserId: string | null;
+  ownerUserId: string | null;
+  notifyOnUpload: boolean;
+  notifyOnDelete: boolean;
+  notifyOnModify: boolean;
+  notifyChannels: string[];
 }
 
 declare module 'express' {
@@ -48,7 +54,17 @@ export class ShareAccessGuard implements CanActivate {
     const secret = process.env['SHARING_JWT_SECRET'];
     if (!secret) throw new UnauthorizedException('Sharing JWT secret not configured');
 
-    let payload: { sub?: string; resourceType?: string; permissions?: SharePermissions };
+    let payload: {
+      sub?: string;
+      resourceType?: string;
+      permissions?: SharePermissions;
+      actorId?: string;
+      ownerUserId?: string;
+      notifyOnUpload?: boolean;
+      notifyOnDelete?: boolean;
+      notifyOnModify?: boolean;
+      notifyChannels?: string[];
+    };
     try {
       payload = jwt.verify(tokenHeader, secret, {
         algorithms: ['HS256'],
@@ -71,6 +87,12 @@ export class ShareAccessGuard implements CanActivate {
       resourceId: payload.sub,
       resourceType: payload.resourceType,
       permissions: payload.permissions,
+      actorUserId: payload.actorId ?? null,
+      ownerUserId: payload.ownerUserId ?? null,
+      notifyOnUpload: payload.notifyOnUpload ?? false,
+      notifyOnDelete: payload.notifyOnDelete ?? false,
+      notifyOnModify: payload.notifyOnModify ?? false,
+      notifyChannels: Array.isArray(payload.notifyChannels) ? payload.notifyChannels : [],
     };
 
     return true;

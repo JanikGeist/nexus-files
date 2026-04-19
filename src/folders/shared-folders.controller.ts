@@ -21,6 +21,7 @@ import { ShareAccessGuard } from '../authz/share-access.guard';
 import { FoldersService } from './folders.service';
 import { FilesService } from '../files/files.service';
 import { UploadService } from '../files/upload.service';
+import { NotificationClientService } from '../notifications/notification-client.service';
 import { UpdateFolderDto } from './dto/update-folder.dto';
 import { UpdateFileDto } from '../files/dto/update-file.dto';
 import { ListChildrenQueryDto } from './dto/list-children-query.dto';
@@ -39,6 +40,7 @@ export class SharedFoldersController {
     private readonly folders: FoldersService,
     private readonly files: FilesService,
     private readonly uploads: UploadService,
+    private readonly notifications: NotificationClientService,
   ) {}
 
   // ── Folder endpoints ──────────────────────────────────────────────────────
@@ -69,7 +71,9 @@ export class SharedFoldersController {
       }
       await this.assertFolderAccess(req, dto.parentId);
     }
-    return this.folders.adminUpdate(id, dto);
+    const result = await this.folders.adminUpdate(id, dto);
+    this.maybeNotify(req, 'modify', 'A folder was renamed or moved in your share');
+    return result;
   }
 
   @Delete(':id')
@@ -77,7 +81,8 @@ export class SharedFoldersController {
   async softDelete(@Req() req: Request, @Param('id') id: string) {
     await this.assertFolderAccess(req, id);
     this.assertPermission(req, 'delete', 'Deleting requires delete permission');
-    return this.folders.adminSoftDelete(id, false);
+    await this.folders.adminSoftDelete(id, false);
+    this.maybeNotify(req, 'delete', 'A folder was deleted from your share');
   }
 
   // ── File endpoints (folder-scoped token) ─────────────────────────────────
@@ -185,11 +190,23 @@ export class SharedFoldersController {
     const mimeType = (contentType.split(';')[0] ?? contentType).trim();
 
     const folder = await this.folders.adminGet(id);
-    return this.uploads.upload(
+    const result = await this.uploads.upload(
       folder.ownerUserId,
       { filename: filename.trim(), contentType: mimeType, sizeBytes, folderId: id },
       req,
     );
+    const a = req.shareAccess!;
+    if (
+      a.ownerUserId &&
+      a.actorUserId !== a.ownerUserId &&
+      a.notifyOnUpload &&
+      !this.notifications.isUploadCoolingDown(a.ownerUserId, id)
+    ) {
+      this.notifications
+        .send({ recipientUserId: a.ownerUserId, title: 'Share activity', body: 'A file was uploaded to your shared folder', channels: a.notifyChannels })
+        .catch(() => undefined);
+    }
+    return result;
   }
 
   /**
@@ -213,7 +230,9 @@ export class SharedFoldersController {
       }
       await this.assertFolderAccess(req, dto.folderId);
     }
-    return this.files.adminUpdate(fileId, dto);
+    const result = await this.files.adminUpdate(fileId, dto);
+    this.maybeNotify(req, 'modify', 'A file was renamed or moved in your shared folder');
+    return result;
   }
 
   /**
@@ -227,7 +246,8 @@ export class SharedFoldersController {
     const file = await this.files.adminGet(fileId);
     await this.assertFileInFolder(file.folderId, req);
     this.assertPermission(req, 'delete', 'Deleting requires delete permission');
-    return this.files.adminSoftDelete(fileId);
+    await this.files.adminSoftDelete(fileId);
+    this.maybeNotify(req, 'delete', 'A file was deleted from your shared folder');
   }
 
   // ── Guards ────────────────────────────────────────────────────────────────
@@ -275,5 +295,15 @@ export class SharedFoldersController {
     if (!access || !access.permissions[permission]) {
       throw new ForbiddenException(message);
     }
+  }
+
+  private maybeNotify(req: Request, event: 'delete' | 'modify', body: string): void {
+    const a = req.shareAccess;
+    if (!a || !a.ownerUserId || a.actorUserId === a.ownerUserId) return;
+    const shouldSend = event === 'delete' ? a.notifyOnDelete : a.notifyOnModify;
+    if (!shouldSend) return;
+    this.notifications
+      .send({ recipientUserId: a.ownerUserId, title: 'Share activity', body, channels: a.notifyChannels })
+      .catch(() => undefined);
   }
 }
