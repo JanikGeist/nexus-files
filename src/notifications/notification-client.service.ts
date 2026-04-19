@@ -8,6 +8,13 @@ export interface NotificationPayload {
   channels: string[];
 }
 
+interface InternalSendDto {
+  recipientType: 'user';
+  recipientUserId: string;
+  channels: string[];
+  message: { title: string; body: string };
+}
+
 @Injectable()
 export class NotificationClientService {
   private readonly logger = new Logger(NotificationClientService.name);
@@ -25,10 +32,16 @@ export class NotificationClientService {
     if (!token) return;
 
     try {
+      const body: InternalSendDto = {
+        recipientType: 'user',
+        recipientUserId: payload.recipientUserId,
+        channels: payload.channels,
+        message: { title: payload.title, body: payload.body },
+      };
       const res = await fetch(`${baseUrl}/internal/notifications`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(body),
       });
       if (!res.ok) {
         this.logger.warn(`Notification delivery failed: HTTP ${res.status}`);
