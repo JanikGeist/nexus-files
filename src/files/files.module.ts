@@ -5,7 +5,9 @@ import { FilesController } from './files.controller';
 import { UploadsController } from './uploads.controller';
 import { AdminController } from './admin.controller';
 import { SharedFilesController } from './shared-files.controller';
+import { UserSharedFilesController } from './user-shared-files.controller';
 import { SharedFoldersController } from '../folders/shared-folders.controller';
+import { UserSharedFoldersController } from '../folders/user-shared-folders.controller';
 import { AuthzModule } from '../authz/authz.module';
 import { StorageModule } from '../storage/storage.module';
 import { FoldersModule } from '../folders/folders.module';
@@ -18,7 +20,9 @@ import { FoldersModule } from '../folders/folders.module';
     UploadsController,
     AdminController,
     SharedFilesController,
+    UserSharedFilesController,
     SharedFoldersController,
+    UserSharedFoldersController,
   ],
   exports: [FilesService],
 })
