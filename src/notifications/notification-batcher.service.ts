@@ -55,14 +55,14 @@ export class NotificationBatcherService {
     }
   }
 
-  private flush(key: string, event: EventType): void {
+  private async flush(key: string, event: EventType): Promise<void> {
     const entry = this.batches.get(key);
     if (!entry) return;
     this.batches.delete(key);
 
     const { count, firstName, actor, contextName, ownerUserId, shareId, channels, notifyRateLimits } = entry;
-    const many = count > 1;
 
+    const many = count > 1;
     let title: string;
     let body: string;
 
@@ -77,14 +77,10 @@ export class NotificationBatcherService {
           : `${actor} uploaded "${firstName}".`;
     } else if (event === 'delete') {
       title = many ? `${count} items deleted` : 'Item deleted';
-      body = many
-        ? `${actor} deleted ${count} items.`
-        : `${actor} deleted "${firstName}".`;
+      body = many ? `${actor} deleted ${count} items.` : `${actor} deleted "${firstName}".`;
     } else {
       title = many ? `${count} items renamed or moved` : 'Item renamed or moved';
-      body = many
-        ? `${actor} renamed or moved ${count} items.`
-        : `${actor} renamed or moved "${firstName}".`;
+      body = many ? `${actor} renamed or moved ${count} items.` : `${actor} renamed or moved "${firstName}".`;
     }
 
     this.notifications

@@ -197,7 +197,7 @@ export class SharedFoldersController {
       req,
     );
     const a = req.shareAccess!;
-    if (a.ownerUserId && a.actorUserId !== a.ownerUserId && a.notifyOnUpload) {
+    if (a.ownerUserId && a.actorUserId !== a.ownerUserId && a.shareId && a.notifyOnUpload) {
       this.batcher.schedule('upload', result.filename, a.actorUsername ?? 'Someone', folder.name, a.ownerUserId, a.shareId, a.notifyChannels, a.notifyRateLimits);
     }
     return result;
@@ -293,9 +293,9 @@ export class SharedFoldersController {
 
   private maybeNotify(req: Request, event: 'delete' | 'modify', entityName: string): void {
     const a = req.shareAccess;
-    if (!a || !a.ownerUserId || a.actorUserId === a.ownerUserId) return;
-    const shouldSend = event === 'delete' ? a.notifyOnDelete : a.notifyOnModify;
-    if (!shouldSend) return;
+    if (!a || !a.ownerUserId || !a.shareId || a.actorUserId === a.ownerUserId) return;
+    const flag = event === 'delete' ? a.notifyOnDelete : a.notifyOnModify;
+    if (!flag) return;
     this.batcher.schedule(event, entityName, a.actorUsername ?? 'Someone', null, a.ownerUserId, a.shareId, a.notifyChannels, a.notifyRateLimits);
   }
 }
