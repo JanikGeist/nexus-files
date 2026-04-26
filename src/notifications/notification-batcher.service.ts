@@ -60,7 +60,16 @@ export class NotificationBatcherService {
     if (!entry) return;
     this.batches.delete(key);
 
-    const { count, firstName, actor, contextName, ownerUserId, shareId, channels, notifyRateLimits } = entry;
+    const {
+      count,
+      firstName,
+      actor,
+      contextName,
+      ownerUserId,
+      shareId,
+      channels,
+      notifyRateLimits,
+    } = entry;
 
     const many = count > 1;
     let title: string;

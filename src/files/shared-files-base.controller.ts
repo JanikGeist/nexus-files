@@ -105,6 +105,15 @@ export class SharedFilesControllerBase {
     if (!a || !a.ownerUserId || !a.shareId || a.actorUserId === a.ownerUserId) return;
     const flag = event === 'delete' ? a.notifyOnDelete : a.notifyOnModify;
     if (!flag) return;
-    this.batcher.schedule(event, filename, a.actorUsername ?? 'Someone', null, a.ownerUserId, a.shareId, a.notifyChannels, a.notifyRateLimits);
+    this.batcher.schedule(
+      event,
+      filename,
+      a.actorUsername ?? 'Someone',
+      null,
+      a.ownerUserId,
+      a.shareId,
+      a.notifyChannels,
+      a.notifyRateLimits,
+    );
   }
 }

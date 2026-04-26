@@ -101,7 +101,10 @@ export class ShareAccessGuard implements CanActivate {
       notifyOnDelete: payload.notifyOnDelete ?? false,
       notifyOnModify: payload.notifyOnModify ?? false,
       notifyChannels: Array.isArray(payload.notifyChannels) ? payload.notifyChannels : [],
-      notifyRateLimits: payload.notifyRateLimits && typeof payload.notifyRateLimits === 'object' ? payload.notifyRateLimits : {},
+      notifyRateLimits:
+        payload.notifyRateLimits && typeof payload.notifyRateLimits === 'object'
+          ? payload.notifyRateLimits
+          : {},
     };
 
     return true;

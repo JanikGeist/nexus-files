@@ -170,7 +170,16 @@ export class SharedFoldersControllerBase {
     );
     const a = req.shareAccess!;
     if (a.ownerUserId && a.actorUserId !== a.ownerUserId && a.shareId && a.notifyOnUpload) {
-      this.batcher.schedule('upload', result.filename, a.actorUsername ?? 'Someone', folder.name, a.ownerUserId, a.shareId, a.notifyChannels, a.notifyRateLimits);
+      this.batcher.schedule(
+        'upload',
+        result.filename,
+        a.actorUsername ?? 'Someone',
+        folder.name,
+        a.ownerUserId,
+        a.shareId,
+        a.notifyChannels,
+        a.notifyRateLimits,
+      );
     }
     return result;
   }
@@ -246,7 +255,11 @@ export class SharedFoldersControllerBase {
     }
   }
 
-  private async maybeNotify(req: Request, event: 'delete' | 'modify', entityName: string): Promise<void> {
+  private async maybeNotify(
+    req: Request,
+    event: 'delete' | 'modify',
+    entityName: string,
+  ): Promise<void> {
     const a = req.shareAccess;
     if (!a || !a.ownerUserId || !a.shareId || a.actorUserId === a.ownerUserId) return;
     const flag = event === 'delete' ? a.notifyOnDelete : a.notifyOnModify;
@@ -255,8 +268,18 @@ export class SharedFoldersControllerBase {
     try {
       const root = await this.folders.adminGet(a.resourceId);
       contextName = root.name;
+    } catch {
+      /* non-critical — notification still sends without context name */
     }
-    catch { /* non-critical — notification still sends without context name */ }
-    this.batcher.schedule(event, entityName, a.actorUsername ?? 'Someone', contextName, a.ownerUserId, a.shareId, a.notifyChannels, a.notifyRateLimits);
+    this.batcher.schedule(
+      event,
+      entityName,
+      a.actorUsername ?? 'Someone',
+      contextName,
+      a.ownerUserId,
+      a.shareId,
+      a.notifyChannels,
+      a.notifyRateLimits,
+    );
   }
 }
