@@ -3,6 +3,7 @@ import type { Request } from 'express';
 import type { ShareAccessClaims } from '../src/authz/share-access.guard';
 import { SharedFilesController } from '../src/files/shared-files.controller';
 import type { FilesService } from '../src/files/files.service';
+import type { NotificationBatcherService } from '../src/notifications/notification-batcher.service';
 import type { File } from '@prisma/client';
 
 function makeFile(overrides: Partial<File> = {}): File {
@@ -33,6 +34,15 @@ function makeClaims(overrides: Partial<ShareAccessClaims> = {}): ShareAccessClai
     resourceId: 'file-uuid-1',
     resourceType: 'file',
     permissions: { read: true, write: false, delete: false, modify: false },
+    actorUserId: null,
+    actorUsername: null,
+    ownerUserId: null,
+    shareId: null,
+    notifyOnUpload: false,
+    notifyOnDelete: false,
+    notifyOnModify: false,
+    notifyChannels: [],
+    notifyRateLimits: {},
     ...overrides,
   };
 }
@@ -40,6 +50,7 @@ function makeClaims(overrides: Partial<ShareAccessClaims> = {}): ShareAccessClai
 describe('SharedFilesController', () => {
   let controller: SharedFilesController;
   let filesService: jest.Mocked<FilesService>;
+  let batcher: jest.Mocked<NotificationBatcherService>;
 
   beforeEach(() => {
     filesService = {
@@ -49,7 +60,9 @@ describe('SharedFilesController', () => {
       adminSoftDelete: jest.fn(),
     } as unknown as jest.Mocked<FilesService>;
 
-    controller = new SharedFilesController(filesService);
+    batcher = { notify: jest.fn() } as unknown as jest.Mocked<NotificationBatcherService>;
+
+    controller = new SharedFilesController(filesService, batcher);
   });
 
   // --- get ---
@@ -114,6 +127,7 @@ describe('SharedFilesController', () => {
 
   describe('softDelete', () => {
     it('deletes file when token has delete permission', async () => {
+      filesService.adminGet.mockResolvedValue(makeFile());
       filesService.adminSoftDelete.mockResolvedValue(undefined);
 
       const req = makeRequest(

@@ -1,102 +1,19 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  ForbiddenException,
-  Get,
-  Headers,
-  HttpCode,
-  HttpStatus,
-  Param,
-  Patch,
-  Req,
-  Res,
-  UseGuards,
-} from '@nestjs/common';
-import type { Request, Response } from 'express';
-import { ShareAccessGuard } from '../authz/share-access.guard';
+import { Controller, UseGuards } from '@nestjs/common';
+import { PublicShareAccessGuard } from '../authz/public-share-access.guard';
 import { FilesService } from './files.service';
-import { UpdateFileDto } from './dto/update-file.dto';
+import { NotificationBatcherService } from '../notifications/notification-batcher.service';
+import { SharedFilesControllerBase } from './shared-files-base.controller';
 
 /**
- * Handles access to files via nexus-sharing access JWTs (X-Share-Access-Token header).
- * Routes live under /shared/files/* and are exempt from Traefik JWT validation
- * via the files-public-access router rule — authentication is performed locally.
- *
- * Each endpoint verifies that the token's resourceId matches the requested file id
- * and that the required permission flag is set.
+ * Handles file access via public share link tokens (actorUserId is always null).
+ * Routes live under /shared/public/files/* and bypass Traefik JWT validation.
+ * The guard rejects tokens that have a non-null actorUserId (user shares must use
+ * UserSharedFilesController instead, which enforces session identity).
  */
-@Controller('shared/files')
-@UseGuards(ShareAccessGuard)
-export class SharedFilesController {
-  constructor(private readonly files: FilesService) {}
-
-  @Get(':id')
-  async get(@Req() req: Request, @Param('id') id: string) {
-    this.assertFileToken(req, id);
-    return this.files.adminGet(id);
-  }
-
-  @Get(':id/download-url')
-  async getDownloadUrl(@Req() req: Request, @Param('id') id: string) {
-    this.assertFileToken(req, id);
-    await this.files.adminGet(id);
-    return { downloadUrl: `/api/files/shared/files/${id}/content` };
-  }
-
-  @Get(':id/content')
-  async streamContent(
-    @Req() req: Request,
-    @Param('id') id: string,
-    @Headers('range') range: string | undefined,
-    @Res() res: Response,
-  ) {
-    this.assertFileToken(req, id);
-    const result = await this.files.adminStreamDownload(id, range);
-    const encodedFilename = encodeURIComponent(result.filename);
-    res.status(result.statusCode);
-    res.setHeader('Content-Type', result.contentType);
-    res.setHeader('Content-Length', result.sizeBytes.toString());
-    res.setHeader('Content-Disposition', `attachment; filename="${encodedFilename}"`);
-    res.setHeader('Accept-Ranges', 'bytes');
-    if (result.contentRange) res.setHeader('Content-Range', result.contentRange);
-    result.stream.pipe(res);
-  }
-
-  @Patch(':id')
-  async update(@Req() req: Request, @Param('id') id: string, @Body() dto: UpdateFileDto) {
-    this.assertFileToken(req, id);
-    this.assertPermission(req, 'modify', 'Renaming and moving require modify permission');
-    return this.files.adminUpdate(id, dto);
-  }
-
-  @Delete(':id')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  async softDelete(@Req() req: Request, @Param('id') id: string) {
-    this.assertFileToken(req, id);
-    this.assertPermission(req, 'delete', 'Deleting requires delete permission');
-    return this.files.adminSoftDelete(id);
-  }
-
-  private assertFileToken(req: Request, requestedId: string): void {
-    const access = req.shareAccess;
-    if (!access) throw new ForbiddenException('No share access claims');
-    if (access.resourceType !== 'file') {
-      throw new ForbiddenException('Token is not scoped to a file resource');
-    }
-    if (access.resourceId !== requestedId) {
-      throw new ForbiddenException('Token resourceId does not match requested file');
-    }
-  }
-
-  private assertPermission(
-    req: Request,
-    permission: keyof NonNullable<Request['shareAccess']>['permissions'],
-    message: string,
-  ): void {
-    const access = req.shareAccess;
-    if (!access || !access.permissions[permission]) {
-      throw new ForbiddenException(message);
-    }
+@Controller('shared/public/files')
+@UseGuards(PublicShareAccessGuard)
+export class SharedFilesController extends SharedFilesControllerBase {
+  constructor(files: FilesService, batcher: NotificationBatcherService) {
+    super(files, batcher, 'shared/public/files');
   }
 }

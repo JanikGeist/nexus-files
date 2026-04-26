@@ -4,6 +4,7 @@ import type { ShareAccessClaims } from '../src/authz/share-access.guard';
 import { SharedFoldersController } from '../src/folders/shared-folders.controller';
 import type { FoldersService } from '../src/folders/folders.service';
 import type { FilesService } from '../src/files/files.service';
+import type { NotificationBatcherService } from '../src/notifications/notification-batcher.service';
 import type { Folder, File } from '@prisma/client';
 
 function makeFolder(overrides: Partial<Folder> = {}): Folder {
@@ -48,6 +49,15 @@ function makeClaims(overrides: Partial<ShareAccessClaims> = {}): ShareAccessClai
     resourceId: 'folder-uuid-1',
     resourceType: 'folder',
     permissions: { read: true, write: false, delete: false, modify: false },
+    actorUserId: null,
+    actorUsername: null,
+    ownerUserId: null,
+    shareId: null,
+    notifyOnUpload: false,
+    notifyOnDelete: false,
+    notifyOnModify: false,
+    notifyChannels: [],
+    notifyRateLimits: {},
     ...overrides,
   };
 }
@@ -56,6 +66,7 @@ describe('SharedFoldersController', () => {
   let controller: SharedFoldersController;
   let foldersService: jest.Mocked<FoldersService>;
   let filesService: jest.Mocked<FilesService>;
+  let batcher: jest.Mocked<NotificationBatcherService>;
 
   beforeEach(() => {
     foldersService = {
@@ -75,7 +86,8 @@ describe('SharedFoldersController', () => {
     const uploadsService = { upload: jest.fn() } as unknown as jest.Mocked<
       import('../src/files/upload.service').UploadService
     >;
-    controller = new SharedFoldersController(foldersService, filesService, uploadsService);
+    batcher = { notify: jest.fn() } as unknown as jest.Mocked<NotificationBatcherService>;
+    controller = new SharedFoldersController(foldersService, filesService, uploadsService, batcher);
   });
 
   // --- get ---
@@ -160,6 +172,7 @@ describe('SharedFoldersController', () => {
 
   describe('softDelete', () => {
     it('deletes folder when token has delete permission', async () => {
+      foldersService.adminGet.mockResolvedValue(makeFolder());
       foldersService.adminSoftDelete.mockResolvedValue(undefined);
 
       const req = makeRequest(

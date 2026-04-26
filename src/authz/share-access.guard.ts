@@ -19,6 +19,15 @@ export interface ShareAccessClaims {
   resourceId: string;
   resourceType: string;
   permissions: SharePermissions;
+  actorUserId: string | null;
+  actorUsername: string | null;
+  ownerUserId: string | null;
+  shareId: string | null;
+  notifyOnUpload: boolean;
+  notifyOnDelete: boolean;
+  notifyOnModify: boolean;
+  notifyChannels: string[];
+  notifyRateLimits: Record<string, number | null>;
 }
 
 declare module 'express' {
@@ -48,7 +57,20 @@ export class ShareAccessGuard implements CanActivate {
     const secret = process.env['SHARING_JWT_SECRET'];
     if (!secret) throw new UnauthorizedException('Sharing JWT secret not configured');
 
-    let payload: { sub?: string; resourceType?: string; permissions?: SharePermissions };
+    let payload: {
+      sub?: string;
+      resourceType?: string;
+      permissions?: SharePermissions;
+      actorId?: string;
+      actorUsername?: string;
+      ownerUserId?: string;
+      shareId?: string;
+      notifyOnUpload?: boolean;
+      notifyOnDelete?: boolean;
+      notifyOnModify?: boolean;
+      notifyChannels?: string[];
+      notifyRateLimits?: Record<string, number | null>;
+    };
     try {
       payload = jwt.verify(tokenHeader, secret, {
         algorithms: ['HS256'],
@@ -71,6 +93,18 @@ export class ShareAccessGuard implements CanActivate {
       resourceId: payload.sub,
       resourceType: payload.resourceType,
       permissions: payload.permissions,
+      actorUserId: payload.actorId ?? null,
+      actorUsername: payload.actorUsername ?? null,
+      ownerUserId: payload.ownerUserId ?? null,
+      shareId: payload.shareId ?? null,
+      notifyOnUpload: payload.notifyOnUpload ?? false,
+      notifyOnDelete: payload.notifyOnDelete ?? false,
+      notifyOnModify: payload.notifyOnModify ?? false,
+      notifyChannels: Array.isArray(payload.notifyChannels) ? payload.notifyChannels : [],
+      notifyRateLimits:
+        payload.notifyRateLimits && typeof payload.notifyRateLimits === 'object'
+          ? payload.notifyRateLimits
+          : {},
     };
 
     return true;
