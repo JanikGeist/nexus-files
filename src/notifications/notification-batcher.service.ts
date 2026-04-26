@@ -77,10 +77,22 @@ export class NotificationBatcherService {
           : `${actor} uploaded "${firstName}".`;
     } else if (event === 'delete') {
       title = many ? `${count} items deleted` : 'Item deleted';
-      body = many ? `${actor} deleted ${count} items.` : `${actor} deleted "${firstName}".`;
+      body = many
+        ? contextName
+          ? `${actor} deleted ${count} items from your shared folder "${contextName}".`
+          : `${actor} deleted ${count} items.`
+        : contextName
+          ? `${actor} deleted "${firstName}" from your shared folder "${contextName}".`
+          : `${actor} deleted "${firstName}".`;
     } else {
       title = many ? `${count} items renamed or moved` : 'Item renamed or moved';
-      body = many ? `${actor} renamed or moved ${count} items.` : `${actor} renamed or moved "${firstName}".`;
+      body = many
+        ? contextName
+          ? `${actor} renamed or moved ${count} items in your shared folder "${contextName}".`
+          : `${actor} renamed or moved ${count} items.`
+        : contextName
+          ? `${actor} renamed or moved "${firstName}" in your shared folder "${contextName}".`
+          : `${actor} renamed or moved "${firstName}".`;
     }
 
     this.notifications

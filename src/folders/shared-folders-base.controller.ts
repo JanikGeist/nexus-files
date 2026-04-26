@@ -65,7 +65,7 @@ export class SharedFoldersControllerBase {
       await this.assertFolderAccess(req, dto.parentId);
     }
     const result = await this.folders.adminUpdate(id, dto);
-    this.maybeNotify(req, 'modify', result.name);
+    void this.maybeNotify(req, 'modify', result.name);
     return result;
   }
 
@@ -76,7 +76,7 @@ export class SharedFoldersControllerBase {
     this.assertPermission(req, 'delete', 'Deleting requires delete permission');
     const folder = await this.folders.adminGet(id);
     await this.folders.adminSoftDelete(id, false);
-    this.maybeNotify(req, 'delete', folder.name);
+    void this.maybeNotify(req, 'delete', folder.name);
   }
 
   // ── File endpoints (folder-scoped token) ─────────────────────────────────
@@ -193,7 +193,7 @@ export class SharedFoldersControllerBase {
       await this.assertFolderAccess(req, dto.folderId);
     }
     const result = await this.files.adminUpdate(fileId, dto);
-    this.maybeNotify(req, 'modify', result.filename);
+    void this.maybeNotify(req, 'modify', result.filename);
     return result;
   }
 
@@ -205,7 +205,7 @@ export class SharedFoldersControllerBase {
     await this.assertFileInFolder(file.folderId, req);
     this.assertPermission(req, 'delete', 'Deleting requires delete permission');
     await this.files.adminSoftDelete(fileId);
-    this.maybeNotify(req, 'delete', file.filename);
+    void this.maybeNotify(req, 'delete', file.filename);
   }
 
   // ── Guards ────────────────────────────────────────────────────────────────
@@ -246,11 +246,17 @@ export class SharedFoldersControllerBase {
     }
   }
 
-  private maybeNotify(req: Request, event: 'delete' | 'modify', entityName: string): void {
+  private async maybeNotify(req: Request, event: 'delete' | 'modify', entityName: string): Promise<void> {
     const a = req.shareAccess;
     if (!a || !a.ownerUserId || !a.shareId || a.actorUserId === a.ownerUserId) return;
     const flag = event === 'delete' ? a.notifyOnDelete : a.notifyOnModify;
     if (!flag) return;
-    this.batcher.schedule(event, entityName, a.actorUsername ?? 'Someone', null, a.ownerUserId, a.shareId, a.notifyChannels, a.notifyRateLimits);
+    let contextName: string | null = null;
+    try {
+      const root = await this.folders.adminGet(a.resourceId);
+      contextName = root.name;
+    }
+    catch { /* non-critical — notification still sends without context name */ }
+    this.batcher.schedule(event, entityName, a.actorUsername ?? 'Someone', contextName, a.ownerUserId, a.shareId, a.notifyChannels, a.notifyRateLimits);
   }
 }
