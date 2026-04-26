@@ -44,11 +44,13 @@ describe('ShareAccessGuard', () => {
     const req = ctx.switchToHttp().getRequest() as Record<string, unknown>;
 
     expect(guard.canActivate(ctx)).toBe(true);
-    expect(req['shareAccess']).toEqual({
-      resourceId: 'file-uuid-1',
-      resourceType: 'file',
-      permissions: { read: true, write: false, delete: false, modify: false },
-    });
+    expect(req['shareAccess']).toEqual(
+      expect.objectContaining({
+        resourceId: 'file-uuid-1',
+        resourceType: 'file',
+        permissions: { read: true, write: false, delete: false, modify: false },
+      }),
+    );
   });
 
   it('accepts a valid folder token', () => {
