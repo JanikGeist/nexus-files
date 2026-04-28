@@ -208,6 +208,18 @@ export class FilesService {
     return { items: page, nextCursor };
   }
 
+  async internalGet(id: string): Promise<File> {
+    const file = await this.prisma.file.findFirst({ where: { id, deletedAt: null } });
+    if (!file) throw new NotFoundException('File not found');
+    return file;
+  }
+
+  async internalStream(id: string): Promise<DownloadResult & { filename: string }> {
+    const file = await this.internalGet(id);
+    const result = await this.storage.download({ objectKey: file.objectKey });
+    return { ...result, filename: file.filename };
+  }
+
   // --- Internal helpers ---
 
   async getOwnedFile(ownerUserId: string, id: string): Promise<File> {

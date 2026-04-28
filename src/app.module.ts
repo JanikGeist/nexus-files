@@ -7,6 +7,7 @@ import { FoldersModule } from './folders/folders.module';
 import { FilesModule } from './files/files.module';
 import { RetentionModule } from './retention/retention.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { InternalFilesModule } from './internal/internal-files.module';
 import { HealthController } from './health/health.controller';
 
 @Module({
@@ -19,6 +20,7 @@ import { HealthController } from './health/health.controller';
     FilesModule,
     RetentionModule,
     NotificationsModule,
+    InternalFilesModule,
   ],
   controllers: [HealthController],
 })
