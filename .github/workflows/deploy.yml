@@ -1,6 +1,0 @@
-# Superseded by ci-cd.yml
-# Safe to delete once this change is merged.
-name: Deploy (legacy)
-
-on:
-  workflow_dispatch:
