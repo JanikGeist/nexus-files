@@ -8,7 +8,7 @@ export class UserShareAccessGuard extends ShareAccessGuard {
     super.canActivate(ctx);
     const req = ctx.switchToHttp().getRequest<Request>();
     const access = req.shareAccess!;
-    const xUserId = req.headers['x-user-id'];
+    const xUserId = req.headers['x-auth-request-user'];
     if (!xUserId || typeof xUserId !== 'string') {
       throw new ForbiddenException('Authenticated session required for user shares');
     }
