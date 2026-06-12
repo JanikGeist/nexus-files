@@ -1,6 +1,0 @@
-# Superseded by ci-cd.yml — kept to avoid breaking existing PR checks until open PRs are merged.
-# Safe to delete once no open PRs reference this workflow.
-name: CI (legacy)
-
-on:
-  workflow_dispatch:
