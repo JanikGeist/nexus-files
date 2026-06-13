@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import * as bodyParser from 'body-parser';
 import type { Request, Response, NextFunction } from 'express';
 import { AppModule } from './app.module';
@@ -31,6 +32,16 @@ async function bootstrap() {
       forbidNonWhitelisted: true,
     }),
   );
+
+  const swaggerConfig = new DocumentBuilder()
+    .setTitle('nexus-files API')
+    .setDescription('File storage service — folder/file management with signed upload/download')
+    .setVersion('1.0')
+    .addServer('/api/files')
+    .build();
+  const document = SwaggerModule.createDocument(app, swaggerConfig);
+  SwaggerModule.setup('docs', app, document, { jsonDocumentUrl: 'openapi.json' });
+
   await app.listen(process.env['PORT'] ?? 3000);
 }
 
