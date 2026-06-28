@@ -29,7 +29,8 @@
     "jsonwebtoken": "^9.0.3",
     "prisma": "^5.19.0",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.1"
+    "rxjs": "^7.8.1",
+    "sharp": "^0.35.2"
   },
   "devDependencies": {
     "@nestjs/cli": "^10.4.0",

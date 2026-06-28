@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { FilesService } from './files.service';
 import { UploadService } from './upload.service';
+import { ThumbnailService } from './thumbnail.service';
 import { FilesController } from './files.controller';
 import { UploadsController } from './uploads.controller';
 import { AdminController } from './admin.controller';
@@ -14,7 +15,7 @@ import { FoldersModule } from '../folders/folders.module';
 
 @Module({
   imports: [AuthzModule, StorageModule, FoldersModule],
-  providers: [FilesService, UploadService],
+  providers: [FilesService, UploadService, ThumbnailService],
   controllers: [
     FilesController,
     UploadsController,

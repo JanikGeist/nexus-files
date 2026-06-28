@@ -6,6 +6,7 @@ import {
   Headers,
   HttpCode,
   HttpStatus,
+  NotFoundException,
   Param,
   Patch,
   Query,
@@ -21,6 +22,7 @@ import { UpdateFileDto } from './dto/update-file.dto';
 import { ListFilesQueryDto } from './dto/list-files-query.dto';
 import { BulkFileIdsDto } from './dto/bulk-file-ids.dto';
 import { BulkMoveFilesDto } from './dto/bulk-move-files.dto';
+import { streamToResponse } from '../common/stream-to-response';
 
 @Controller('files')
 @UseGuards(ForwardedIdentityGuard)
@@ -70,7 +72,20 @@ export class FilesController {
     res.setHeader('Content-Disposition', `attachment; filename="${encodedFilename}"`);
     res.setHeader('Accept-Ranges', 'bytes');
     if (result.contentRange) res.setHeader('Content-Range', result.contentRange);
-    result.stream.pipe(res);
+    streamToResponse(result.stream, res);
+  }
+
+  @Get(':id/thumbnail')
+  async streamThumbnail(
+    @CurrentIdentity() identity: Identity,
+    @Param('id') id: string,
+    @Res() res: Response,
+  ) {
+    const result = await this.files.streamThumbnail(identity.userId, id);
+    if (!result) throw new NotFoundException('No thumbnail available for this file type');
+    res.setHeader('Content-Type', result.contentType);
+    res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+    streamToResponse(result.stream, res);
   }
 
   @Patch(':id')

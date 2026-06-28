@@ -17,8 +17,10 @@ services:
     deploy:
       resources:
         limits:
-          memory: 256m
-          cpus: "0.5"
+          # Thumbnail generation (sharp) decodes full-resolution images into raw
+          # bitmaps in memory; with large galleries several can run at once.
+          memory: 2g
+          cpus: "2"
 
 networks:
   nexus-net:

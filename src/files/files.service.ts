@@ -8,6 +8,7 @@ import {
 } from '../storage/storage.interface';
 import type { UpdateFileDto } from './dto/update-file.dto';
 import type { ListFilesQueryDto } from './dto/list-files-query.dto';
+import { ThumbnailService, type ThumbnailResult } from './thumbnail.service';
 
 const RETENTION_DAYS = parseInt(process.env['RETENTION_DAYS'] ?? '30', 10);
 
@@ -25,7 +26,18 @@ export class FilesService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(STORAGE_ADAPTER) private readonly storage: StorageAdapter,
+    private readonly thumbnails: ThumbnailService,
   ) {}
+
+  async streamThumbnail(ownerUserId: string, id: string): Promise<ThumbnailResult | null> {
+    const file = await this.getOwnedFile(ownerUserId, id);
+    return this.thumbnails.getThumbnail(file.objectKey, file.contentType);
+  }
+
+  async adminStreamThumbnail(id: string): Promise<ThumbnailResult | null> {
+    const file = await this.adminGet(id);
+    return this.thumbnails.getThumbnail(file.objectKey, file.contentType);
+  }
 
   async get(ownerUserId: string, id: string): Promise<File> {
     return this.getOwnedFile(ownerUserId, id);
