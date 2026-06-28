@@ -9,14 +9,17 @@ import {
   Patch,
   Post,
   Query,
+  Res,
   UseGuards,
 } from "@nestjs/common";
+import type { Response } from "express";
 import {
   CurrentIdentity,
   ForwardedIdentityGuard,
   type Identity,
 } from "@janikgeist/nexus-authz";
 import { FoldersService } from "./folders.service";
+import { FolderZipService } from "./folder-zip.service";
 import { CreateFolderDto } from "./dto/create-folder.dto";
 import { UpdateFolderDto } from "./dto/update-folder.dto";
 import { ListChildrenQueryDto } from "./dto/list-children-query.dto";
@@ -26,7 +29,10 @@ import { BulkMoveFoldersDto } from "./dto/bulk-move-folders.dto";
 @Controller("folders")
 @UseGuards(ForwardedIdentityGuard)
 export class FoldersController {
-  constructor(private readonly folders: FoldersService) {}
+  constructor(
+    private readonly folders: FoldersService,
+    private readonly folderZip: FolderZipService,
+  ) {}
 
   @Post()
   create(@CurrentIdentity() identity: Identity, @Body() dto: CreateFolderDto) {
@@ -85,6 +91,20 @@ export class FoldersController {
       query.cursor,
       query.limit ?? 50,
     );
+  }
+
+  @Get(":id/download")
+  async download(
+    @CurrentIdentity() identity: Identity,
+    @Param("id") id: string,
+    @Res() res: Response,
+  ) {
+    const folder = await this.folders.get(identity.userId, id); // ownership check
+    await this.folderZip.streamFolderAsZip(res, {
+      rootFolderId: id,
+      folderName: folder.name,
+      ownerUserId: identity.userId,
+    });
   }
 
   @Patch(":id")

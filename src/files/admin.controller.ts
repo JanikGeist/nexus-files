@@ -15,6 +15,7 @@ import {
 import { AdminGuard } from "@janikgeist/nexus-authz";
 import type { Response } from "express";
 import { FoldersService } from "../folders/folders.service";
+import { FolderZipService } from "../folders/folder-zip.service";
 import { FilesService } from "./files.service";
 import { CreateFolderDto } from "../folders/dto/create-folder.dto";
 import { UpdateFolderDto } from "../folders/dto/update-folder.dto";
@@ -30,6 +31,7 @@ export class AdminController {
   constructor(
     private readonly folders: FoldersService,
     private readonly files: FilesService,
+    private readonly folderZip: FolderZipService,
   ) {}
 
   // --- Folder admin routes ---
@@ -70,6 +72,16 @@ export class AdminController {
     @Query("recursive") recursive?: string,
   ) {
     return this.folders.adminSoftDelete(id, recursive === "true");
+  }
+
+  @Get("folders/:id/download")
+  async downloadFolder(@Param("id") id: string, @Res() res: Response) {
+    const folder = await this.folders.adminGet(id);
+    await this.folderZip.streamFolderAsZip(res, {
+      rootFolderId: id,
+      folderName: folder.name,
+      ownerUserId: folder.ownerUserId,
+    });
   }
 
   // --- File admin routes ---
