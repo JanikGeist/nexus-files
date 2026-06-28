@@ -1,5 +1,6 @@
-import { IsInt, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
 import { Type } from 'class-transformer';
+import { FILE_TYPES, type FileType } from '../file-type-filter';
 
 export class ListFilesQueryDto {
   @IsOptional()
@@ -16,4 +17,8 @@ export class ListFilesQueryDto {
   @Min(1)
   @Max(200)
   limit?: number = 50;
+
+  @IsOptional()
+  @IsIn(FILE_TYPES)
+  type?: FileType;
 }

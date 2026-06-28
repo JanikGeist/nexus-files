@@ -197,7 +197,12 @@ describe('SharedFoldersController', () => {
 
       const req = makeRequest(makeClaims());
       const result = await controller.listFiles(req, 'folder-uuid-1');
-      expect(filesService.adminListByFolderId).toHaveBeenCalledWith('folder-uuid-1', undefined, 50);
+      expect(filesService.adminListByFolderId).toHaveBeenCalledWith(
+        'folder-uuid-1',
+        undefined,
+        50,
+        undefined,
+      );
       expect(result).toEqual({ items: [file], nextCursor: null });
     });
 
