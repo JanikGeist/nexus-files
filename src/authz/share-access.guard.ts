@@ -48,10 +48,21 @@ declare module 'express' {
 export class ShareAccessGuard implements CanActivate {
   canActivate(ctx: ExecutionContext): boolean {
     const req = ctx.switchToHttp().getRequest<Request>();
-    const tokenHeader = req.headers['x-share-access-token'];
 
-    if (!tokenHeader || typeof tokenHeader !== 'string' || tokenHeader === '') {
-      throw new UnauthorizedException('Missing X-Share-Access-Token header');
+    // The token normally arrives in the X-Share-Access-Token header. Media
+    // elements (`<video src>`) cannot set headers, so we also accept it from a
+    // `shareToken` query param — used only by the inline video player.
+    const headerToken = req.headers['x-share-access-token'];
+    const queryToken = req.query?.['shareToken'];
+    const token =
+      typeof headerToken === 'string' && headerToken !== ''
+        ? headerToken
+        : typeof queryToken === 'string'
+          ? queryToken
+          : '';
+
+    if (token === '') {
+      throw new UnauthorizedException('Missing share access token');
     }
 
     const secret = process.env['SHARING_JWT_SECRET'];
@@ -72,7 +83,7 @@ export class ShareAccessGuard implements CanActivate {
       notifyRateLimits?: Record<string, number | null>;
     };
     try {
-      payload = jwt.verify(tokenHeader, secret, {
+      payload = jwt.verify(token, secret, {
         algorithms: ['HS256'],
         issuer: 'nexus-sharing',
         clockTolerance: 30,

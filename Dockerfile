@@ -7,7 +7,8 @@ RUN npm run prisma:generate
 RUN npm run build
 
 FROM node:22-alpine
-RUN apk add --no-cache openssl
+# ffmpeg is used to extract poster frames for video thumbnails
+RUN apk add --no-cache openssl ffmpeg
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
