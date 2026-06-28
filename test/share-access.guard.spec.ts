@@ -5,8 +5,11 @@ import { ShareAccessGuard } from '../src/authz/share-access.guard';
 
 const SHARING_SECRET = 'test-sharing-secret-32-bytes!!!';
 
-function makeCtx(headers: Record<string, string>): ExecutionContext {
-  const req: Record<string, unknown> = { headers };
+function makeCtx(
+  headers: Record<string, string>,
+  query: Record<string, string> = {},
+): ExecutionContext {
+  const req: Record<string, unknown> = { headers, query };
   return {
     switchToHttp: () => ({
       getRequest: () => req,
@@ -66,6 +69,21 @@ describe('ShareAccessGuard', () => {
   it('throws UnauthorizedException when header is missing', () => {
     const ctx = makeCtx({});
     expect(() => guard.canActivate(ctx)).toThrow(UnauthorizedException);
+  });
+
+  it('accepts a valid token from the shareToken query param (for <video src>)', () => {
+    const token = mintToken({
+      resourceType: 'file',
+      permissions: { read: true, write: false, delete: false, modify: false },
+      sub: 'file-uuid-1',
+    });
+    const ctx = makeCtx({}, { shareToken: token });
+    const req = ctx.switchToHttp().getRequest() as Record<string, unknown>;
+
+    expect(guard.canActivate(ctx)).toBe(true);
+    expect(req['shareAccess']).toEqual(
+      expect.objectContaining({ resourceId: 'file-uuid-1', resourceType: 'file' }),
+    );
   });
 
   it('throws UnauthorizedException when token is signed with wrong secret', () => {
