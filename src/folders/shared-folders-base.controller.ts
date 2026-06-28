@@ -89,10 +89,11 @@ export class SharedFoldersControllerBase {
     @Param('id') id: string,
     @Query('cursor') cursor?: string,
     @Query('limit') limitStr?: string,
+    @Query('type') type?: string,
   ) {
     await this.assertFolderAccess(req, id);
     const limit = limitStr ? Math.min(parseInt(limitStr, 10), 200) : 50;
-    return this.files.adminListByFolderId(id, cursor, limit);
+    return this.files.adminListByFolderId(id, cursor, limit, type);
   }
 
   @Get(':id/files/:fileId')

@@ -9,6 +9,7 @@ import {
 import type { UpdateFileDto } from './dto/update-file.dto';
 import type { ListFilesQueryDto } from './dto/list-files-query.dto';
 import { ThumbnailService, type ThumbnailResult } from './thumbnail.service';
+import { buildFileTypeWhere } from './file-type-filter';
 
 const RETENTION_DAYS = parseInt(process.env['RETENTION_DAYS'] ?? '30', 10);
 
@@ -82,6 +83,7 @@ export class FilesService {
         ownerUserId,
         folderId: query.folderId ?? null,
         deletedAt: null,
+        ...buildFileTypeWhere(query.type),
       },
       take: (query.limit ?? 50) + 1,
       ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
@@ -185,9 +187,10 @@ export class FilesService {
     folderId: string | null,
     cursor: string | undefined,
     limit: number,
+    fileType?: string,
   ): Promise<FilePage> {
     const items = await this.prisma.file.findMany({
-      where: { folderId: folderId ?? null, deletedAt: null },
+      where: { folderId: folderId ?? null, deletedAt: null, ...buildFileTypeWhere(fileType) },
       take: limit + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       orderBy: { filename: 'asc' },
@@ -205,6 +208,7 @@ export class FilesService {
         ownerUserId,
         folderId: query.folderId ?? null,
         deletedAt: null,
+        ...buildFileTypeWhere(query.type),
       },
       take: (query.limit ?? 50) + 1,
       ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
