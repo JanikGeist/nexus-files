@@ -83,12 +83,26 @@ export class UploadService {
 
     const objectKey = `${ownerUserId}/${randomUUID()}`;
 
-    await this.storage.upload({
-      objectKey,
-      stream,
-      contentType: params.contentType,
-      sizeBytes: params.sizeBytes,
-    });
+    // If the client disconnects before the full body is received, abort the
+    // PutObject so its storage socket is released instead of held until a TCP
+    // timeout — otherwise stalled/canceled uploads exhaust the SDK pool.
+    const abortController = new AbortController();
+    const onClose = () => {
+      if (!stream.readableEnded) abortController.abort();
+    };
+    stream.once('close', onClose);
+
+    try {
+      await this.storage.upload({
+        objectKey,
+        stream,
+        contentType: params.contentType,
+        sizeBytes: params.sizeBytes,
+        signal: abortController.signal,
+      });
+    } finally {
+      stream.removeListener('close', onClose);
+    }
 
     // If the DB write fails after a successful storage upload, clean up the orphaned object.
     try {

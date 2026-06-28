@@ -15,6 +15,7 @@ import type { Request, Response } from 'express';
 import { FilesService } from './files.service';
 import { UpdateFileDto } from './dto/update-file.dto';
 import { NotificationBatcherService } from '../notifications/notification-batcher.service';
+import { streamToResponse } from '../common/stream-to-response';
 
 export class SharedFilesControllerBase {
   protected readonly routeBase: string;
@@ -56,7 +57,7 @@ export class SharedFilesControllerBase {
     res.setHeader('Content-Disposition', `attachment; filename="${encodedFilename}"`);
     res.setHeader('Accept-Ranges', 'bytes');
     if (result.contentRange) res.setHeader('Content-Range', result.contentRange);
-    result.stream.pipe(res);
+    streamToResponse(result.stream, res);
   }
 
   @Patch(':id')

@@ -5,6 +5,12 @@ export interface UploadParams {
   stream: Readable;
   contentType: string;
   sizeBytes: number;
+  /**
+   * Aborts the upload (and tears down its storage-backend socket) when the
+   * client disconnects mid-transfer, so a canceled/stalled upload does not
+   * leak a connection from the SDK pool.
+   */
+  signal?: AbortSignal;
 }
 
 export interface DownloadParams {

@@ -2,6 +2,7 @@ import { Controller, Get, Param, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { DelegationGuard } from '../authz/delegation.guard';
 import { FilesService } from '../files/files.service';
+import { streamToResponse } from '../common/stream-to-response';
 
 @Controller('internal/files')
 @UseGuards(DelegationGuard)
@@ -27,6 +28,6 @@ export class InternalFilesController {
     res.setHeader('Content-Type', contentType);
     res.setHeader('Content-Length', sizeBytes.toString());
     res.setHeader('Content-Disposition', `inline; filename="${encodedFilename}"`);
-    stream.pipe(res);
+    streamToResponse(stream, res);
   }
 }

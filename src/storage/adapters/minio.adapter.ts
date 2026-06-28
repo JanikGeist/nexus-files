@@ -33,6 +33,13 @@ export class MinioAdapter implements StorageAdapter, OnModuleInit {
 
     this.bucket = process.env['MINIO_BUCKET'] ?? 'nexus-files';
 
+    // Gallery views fetch many objects in parallel; the SDK's default pool of
+    // 50 sockets is easily saturated. Raise the cap and keep connections alive
+    // for reuse. Only connectionTimeout is set — socket/request idle timeouts
+    // are left disabled so slow large downloads (client backpressure) are not
+    // torn down mid-transfer.
+    const maxSockets = parseInt(process.env['MINIO_MAX_SOCKETS'] ?? '256', 10);
+
     this.client = new S3Client({
       region: 'us-east-1',
       credentials: { accessKeyId: accessKey, secretAccessKey: secretKey },
@@ -40,6 +47,11 @@ export class MinioAdapter implements StorageAdapter, OnModuleInit {
       requestChecksumCalculation: 'WHEN_REQUIRED' as const,
       responseChecksumValidation: 'WHEN_REQUIRED' as const,
       endpoint: `${useSsl ? 'https' : 'http'}://${endpoint}:${port}`,
+      requestHandler: {
+        connectionTimeout: 5000,
+        httpAgent: { keepAlive: true, maxSockets },
+        httpsAgent: { keepAlive: true, maxSockets },
+      },
     });
   }
 
@@ -58,6 +70,7 @@ export class MinioAdapter implements StorageAdapter, OnModuleInit {
         // the entire stream to determine size before sending.
         ContentLength: params.sizeBytes,
       }),
+      params.signal ? { abortSignal: params.signal } : {},
     );
   }
 

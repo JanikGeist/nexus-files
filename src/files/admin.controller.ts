@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Headers,
+  NotFoundException,
   Param,
   Patch,
   Post,
@@ -20,6 +21,7 @@ import { UpdateFolderDto } from '../folders/dto/update-folder.dto';
 import { ListChildrenQueryDto } from '../folders/dto/list-children-query.dto';
 import { UpdateFileDto } from './dto/update-file.dto';
 import { ListFilesQueryDto } from './dto/list-files-query.dto';
+import { streamToResponse } from '../common/stream-to-response';
 
 @Controller('admin')
 @UseGuards(AdminGuard)
@@ -87,7 +89,16 @@ export class AdminController {
     res.setHeader('Content-Disposition', `attachment; filename="${encodedFilename}"`);
     res.setHeader('Accept-Ranges', 'bytes');
     if (result.contentRange) res.setHeader('Content-Range', result.contentRange);
-    result.stream.pipe(res);
+    streamToResponse(result.stream, res);
+  }
+
+  @Get('files/:id/thumbnail')
+  async streamThumbnail(@Param('id') id: string, @Res() res: Response) {
+    const result = await this.files.adminStreamThumbnail(id);
+    if (!result) throw new NotFoundException('No thumbnail available for this file type');
+    res.setHeader('Content-Type', result.contentType);
+    res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+    streamToResponse(result.stream, res);
   }
 
   @Patch('files/:id')

@@ -7,6 +7,7 @@ import {
   Headers,
   HttpCode,
   HttpStatus,
+  NotFoundException,
   Param,
   Patch,
   Post,
@@ -18,6 +19,7 @@ import type { Request, Response } from 'express';
 import { FoldersService } from './folders.service';
 import { FilesService } from '../files/files.service';
 import { UploadService } from '../files/upload.service';
+import { streamToResponse } from '../common/stream-to-response';
 import { NotificationBatcherService } from '../notifications/notification-batcher.service';
 import { UpdateFolderDto } from './dto/update-folder.dto';
 import { UpdateFileDto } from '../files/dto/update-file.dto';
@@ -132,7 +134,24 @@ export class SharedFoldersControllerBase {
     res.setHeader('Content-Disposition', `attachment; filename="${encodedFilename}"`);
     res.setHeader('Accept-Ranges', 'bytes');
     if (result.contentRange) res.setHeader('Content-Range', result.contentRange);
-    result.stream.pipe(res);
+    streamToResponse(result.stream, res);
+  }
+
+  @Get(':id/files/:fileId/thumbnail')
+  async streamFileThumbnail(
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Param('fileId') fileId: string,
+    @Res() res: Response,
+  ) {
+    await this.assertFolderAccess(req, id);
+    const file = await this.files.adminGet(fileId);
+    await this.assertFileInFolder(file.folderId, req);
+    const result = await this.files.adminStreamThumbnail(fileId);
+    if (!result) throw new NotFoundException('No thumbnail available for this file type');
+    res.setHeader('Content-Type', result.contentType);
+    res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+    streamToResponse(result.stream, res);
   }
 
   @Post(':id/files')
