@@ -16,6 +16,7 @@ import { FilesService } from './files.service';
 import { UpdateFileDto } from './dto/update-file.dto';
 import { NotificationBatcherService } from '../notifications/notification-batcher.service';
 import { streamToResponse } from '../common/stream-to-response';
+import { setDownloadHeaders } from '../common/download-headers';
 
 export class SharedFilesControllerBase {
   protected readonly routeBase: string;
@@ -50,13 +51,14 @@ export class SharedFilesControllerBase {
   ) {
     this.assertFileToken(req, id);
     const result = await this.files.adminStreamDownload(id, range);
-    const encodedFilename = encodeURIComponent(result.filename);
     res.status(result.statusCode);
-    res.setHeader('Content-Type', result.contentType);
-    res.setHeader('Content-Length', result.sizeBytes.toString());
-    res.setHeader('Content-Disposition', `attachment; filename="${encodedFilename}"`);
-    res.setHeader('Accept-Ranges', 'bytes');
-    if (result.contentRange) res.setHeader('Content-Range', result.contentRange);
+    setDownloadHeaders(res, {
+      filename: result.filename,
+      contentType: result.contentType,
+      sizeBytes: result.sizeBytes,
+      disposition: 'attachment',
+      contentRange: result.contentRange,
+    });
     streamToResponse(result.stream, res);
   }
 

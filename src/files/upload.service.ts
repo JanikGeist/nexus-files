@@ -12,6 +12,7 @@ import type { Readable } from 'stream';
 import type { File } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { STORAGE_ADAPTER, type StorageAdapter } from '../storage/storage.interface';
+import { resolveContentType } from '../common/download-headers';
 
 export const MAX_FILE_SIZE = 100 * 1024 * 1024; // 100 MB
 const STORAGE_BACKEND = 'minio';
@@ -69,7 +70,11 @@ export class UploadService {
   ) {}
 
   async upload(ownerUserId: string, params: UploadParams, stream: Readable): Promise<File> {
-    this.validateMimeType(params.contentType);
+    // Mobile camera uploads often arrive with an empty/generic Content-Type;
+    // recover a real MIME from the filename so the object is stored (and later
+    // served + filtered) as the image/video it actually is.
+    const contentType = resolveContentType(params.filename, params.contentType);
+    this.validateMimeType(contentType);
 
     if (params.sizeBytes > MAX_FILE_SIZE) {
       throw new PayloadTooLargeException(
@@ -96,7 +101,7 @@ export class UploadService {
       await this.storage.upload({
         objectKey,
         stream,
-        contentType: params.contentType,
+        contentType,
         sizeBytes: params.sizeBytes,
         signal: abortController.signal,
       });
@@ -112,7 +117,7 @@ export class UploadService {
           folderId: params.folderId ?? null,
           filename: params.filename.trim(),
           sizeBytes: BigInt(params.sizeBytes),
-          contentType: params.contentType,
+          contentType,
           storageBackend: STORAGE_BACKEND,
           objectKey,
         },

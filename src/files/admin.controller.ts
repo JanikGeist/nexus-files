@@ -22,6 +22,7 @@ import { ListChildrenQueryDto } from '../folders/dto/list-children-query.dto';
 import { UpdateFileDto } from './dto/update-file.dto';
 import { ListFilesQueryDto } from './dto/list-files-query.dto';
 import { streamToResponse } from '../common/stream-to-response';
+import { setDownloadHeaders } from '../common/download-headers';
 
 @Controller('admin')
 @UseGuards(AdminGuard)
@@ -82,13 +83,14 @@ export class AdminController {
     @Res() res: Response,
   ) {
     const result = await this.files.adminStreamDownload(id, range);
-    const encodedFilename = encodeURIComponent(result.filename);
     res.status(result.statusCode);
-    res.setHeader('Content-Type', result.contentType);
-    res.setHeader('Content-Length', result.sizeBytes.toString());
-    res.setHeader('Content-Disposition', `attachment; filename="${encodedFilename}"`);
-    res.setHeader('Accept-Ranges', 'bytes');
-    if (result.contentRange) res.setHeader('Content-Range', result.contentRange);
+    setDownloadHeaders(res, {
+      filename: result.filename,
+      contentType: result.contentType,
+      sizeBytes: result.sizeBytes,
+      disposition: 'attachment',
+      contentRange: result.contentRange,
+    });
     streamToResponse(result.stream, res);
   }
 
