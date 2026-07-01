@@ -20,6 +20,7 @@ import { FoldersService } from './folders.service';
 import { FilesService } from '../files/files.service';
 import { UploadService } from '../files/upload.service';
 import { streamToResponse } from '../common/stream-to-response';
+import { setDownloadHeaders } from '../common/download-headers';
 import { NotificationBatcherService } from '../notifications/notification-batcher.service';
 import { UpdateFolderDto } from './dto/update-folder.dto';
 import { UpdateFileDto } from '../files/dto/update-file.dto';
@@ -128,13 +129,14 @@ export class SharedFoldersControllerBase {
     const file = await this.files.adminGet(fileId);
     await this.assertFileInFolder(file.folderId, req);
     const result = await this.files.adminStreamDownload(fileId, range);
-    const encodedFilename = encodeURIComponent(result.filename);
     res.status(result.statusCode);
-    res.setHeader('Content-Type', result.contentType);
-    res.setHeader('Content-Length', result.sizeBytes.toString());
-    res.setHeader('Content-Disposition', `attachment; filename="${encodedFilename}"`);
-    res.setHeader('Accept-Ranges', 'bytes');
-    if (result.contentRange) res.setHeader('Content-Range', result.contentRange);
+    setDownloadHeaders(res, {
+      filename: result.filename,
+      contentType: result.contentType,
+      sizeBytes: result.sizeBytes,
+      disposition: 'attachment',
+      contentRange: result.contentRange,
+    });
     streamToResponse(result.stream, res);
   }
 

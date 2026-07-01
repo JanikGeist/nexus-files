@@ -23,6 +23,7 @@ import { ListFilesQueryDto } from './dto/list-files-query.dto';
 import { BulkFileIdsDto } from './dto/bulk-file-ids.dto';
 import { BulkMoveFilesDto } from './dto/bulk-move-files.dto';
 import { streamToResponse } from '../common/stream-to-response';
+import { setDownloadHeaders } from '../common/download-headers';
 
 @Controller('files')
 @UseGuards(ForwardedIdentityGuard)
@@ -65,13 +66,14 @@ export class FilesController {
     @Res() res: Response,
   ) {
     const result = await this.files.streamDownload(identity.userId, id, range);
-    const encodedFilename = encodeURIComponent(result.filename);
     res.status(result.statusCode);
-    res.setHeader('Content-Type', result.contentType);
-    res.setHeader('Content-Length', result.sizeBytes.toString());
-    res.setHeader('Content-Disposition', `attachment; filename="${encodedFilename}"`);
-    res.setHeader('Accept-Ranges', 'bytes');
-    if (result.contentRange) res.setHeader('Content-Range', result.contentRange);
+    setDownloadHeaders(res, {
+      filename: result.filename,
+      contentType: result.contentType,
+      sizeBytes: result.sizeBytes,
+      disposition: 'attachment',
+      contentRange: result.contentRange,
+    });
     streamToResponse(result.stream, res);
   }
 
