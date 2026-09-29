@@ -9,12 +9,12 @@ import { SharedFilesController } from './shared-files.controller';
 import { UserSharedFilesController } from './user-shared-files.controller';
 import { SharedFoldersController } from '../folders/shared-folders.controller';
 import { UserSharedFoldersController } from '../folders/user-shared-folders.controller';
-import { AuthzModule } from '../authz/authz.module';
+import { ShareAccessModule } from '../authz/share-access.module';
 import { StorageModule } from '../storage/storage.module';
 import { FoldersModule } from '../folders/folders.module';
 
 @Module({
-  imports: [AuthzModule, StorageModule, FoldersModule],
+  imports: [ShareAccessModule, StorageModule, FoldersModule],
   providers: [FilesService, UploadService, ThumbnailService],
   controllers: [
     FilesController,

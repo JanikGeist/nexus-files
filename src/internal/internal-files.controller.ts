@@ -1,6 +1,6 @@
 import { Controller, Get, Param, Res, UseGuards } from '@nestjs/common';
+import { DelegationGuard } from '@janikgeist/nexus-authz';
 import type { Response } from 'express';
-import { DelegationGuard } from '../authz/delegation.guard';
 import { FilesService } from '../files/files.service';
 import { streamToResponse } from '../common/stream-to-response';
 import { setDownloadHeaders } from '../common/download-headers';

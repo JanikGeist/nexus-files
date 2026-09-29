@@ -7,10 +7,8 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { CurrentIdentity, ForwardedIdentityGuard, type Identity } from '@janikgeist/nexus-authz';
 import type { Request } from 'express';
-import { ForwardedIdentityGuard } from '../authz/forwarded-identity.guard';
-import { CurrentIdentity } from '../authz/identity.decorator';
-import type { Identity } from '../authz/identity';
 import { UploadService } from './upload.service';
 
 @Controller('uploads')
