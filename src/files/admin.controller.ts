@@ -12,8 +12,8 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
+import { AdminGuard } from '@janikgeist/nexus-authz';
 import type { Response } from 'express';
-import { AdminGuard } from '../authz/admin.guard';
 import { FoldersService } from '../folders/folders.service';
 import { FilesService } from './files.service';
 import { CreateFolderDto } from '../folders/dto/create-folder.dto';

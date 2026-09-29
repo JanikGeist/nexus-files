@@ -1,6 +1,9 @@
 services:
   nexus-files:
-    build: .
+    build:
+      context: .
+      secrets:
+        - npm_token
     image: ${FILES_IMAGE:-nexus-files:latest}
     container_name: nexus-files
     restart: unless-stopped
@@ -25,3 +28,8 @@ services:
 networks:
   nexus-net:
     external: true
+
+secrets:
+  # Classic PAT with only read:packages, for installing @janikgeist/* from GitHub Packages.
+  npm_token:
+    file: ${HOME}/.npm-token
