@@ -1,9 +1,25 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { OutboxService } from '@janikgeist/nexus-messaging';
 import { PrismaService } from '../prisma/prisma.service';
 import { STORAGE_ADAPTER, type StorageAdapter } from '../storage/storage.interface';
 
 const BATCH_SIZE = 50;
+
+/** Published once a file's bytes are gone for good. */
+export const FILE_DELETED = 'files.file.deleted';
+/** Published once a folder record is gone for good. */
+export const FOLDER_DELETED = 'files.folder.deleted';
+
+export interface FileDeletedData {
+  fileId: string;
+  ownerUserId: string;
+}
+
+export interface FolderDeletedData {
+  folderId: string;
+  ownerUserId: string;
+}
 
 @Injectable()
 export class RetentionService {
@@ -12,6 +28,7 @@ export class RetentionService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(STORAGE_ADAPTER) private readonly storage: StorageAdapter,
+    private readonly outbox: OutboxService,
   ) {}
 
   /**
@@ -80,16 +97,31 @@ export class RetentionService {
       }
     }
 
-    await this.prisma.file.updateMany({
-      where: { id: fileId, deletedAt: { not: null } },
-      data: { hardDeletedAt: new Date() },
+    // The event is written with the hard delete, so services holding a
+    // reference (shares, attachments) hear about it exactly when it happens.
+    await this.prisma.$transaction(async (tx) => {
+      const file = await tx.file.findFirst({
+        where: { id: fileId, deletedAt: { not: null }, hardDeletedAt: null },
+        select: { ownerUserId: true },
+      });
+      if (!file) return;
+      await tx.file.update({ where: { id: fileId }, data: { hardDeletedAt: new Date() } });
+      const data: FileDeletedData = { fileId, ownerUserId: file.ownerUserId };
+      await this.outbox.enqueueEvent(FILE_DELETED, data, { tx });
     });
   }
 
   private async processFolderDeletion(folderId: string): Promise<void> {
     // Only delete if still soft-deleted (guard against accidental re-use of IDs)
-    await this.prisma.folder.deleteMany({
-      where: { id: folderId, deletedAt: { not: null } },
+    await this.prisma.$transaction(async (tx) => {
+      const folder = await tx.folder.findFirst({
+        where: { id: folderId, deletedAt: { not: null } },
+        select: { ownerUserId: true },
+      });
+      if (!folder) return;
+      await tx.folder.delete({ where: { id: folderId } });
+      const data: FolderDeletedData = { folderId, ownerUserId: folder.ownerUserId };
+      await this.outbox.enqueueEvent(FOLDER_DELETED, data, { tx });
     });
   }
 }
