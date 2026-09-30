@@ -1,5 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { DelegationTokenService } from '@janikgeist/nexus-authz';
+import { OutboxService } from '@janikgeist/nexus-messaging';
+
+/** nexus-notifications consumes this command from `nexus.commands`. */
+export const SEND_NOTIFICATION_COMMAND = 'notifications.send';
 
 export interface NotificationPayload {
   recipientUserId: string;
@@ -10,47 +13,29 @@ export interface NotificationPayload {
   channelRateLimits?: Record<string, number | null>;
 }
 
-interface InternalSendDto {
-  recipientType: 'user';
-  recipientUserId: string;
-  channels: string[];
-  message: { title: string; body: string };
-  contextKey?: string;
-  channelRateLimits?: Record<string, number | null>;
-}
-
+/**
+ * Sends notifications as `notifications.send` commands through the outbox, so
+ * they reach nexus-notifications even if it is down or deploying. Best effort
+ * towards the caller: a failure to store the command is logged, not thrown.
+ */
 @Injectable()
 export class NotificationClientService {
   private readonly logger = new Logger(NotificationClientService.name);
 
-  constructor(private readonly tokens: DelegationTokenService) {}
+  constructor(private readonly outbox: OutboxService) {}
 
   async send(payload: NotificationPayload): Promise<void> {
-    const baseUrl = process.env['NEXUS_NOTIFICATIONS_INTERNAL_URL'];
-    if (!baseUrl) {
-      this.logger.warn('NEXUS_NOTIFICATIONS_INTERNAL_URL not set — skipping notification');
-      return;
-    }
-
     try {
-      const body: InternalSendDto = {
+      await this.outbox.enqueueCommand(SEND_NOTIFICATION_COMMAND, {
         recipientType: 'user',
         recipientUserId: payload.recipientUserId,
         channels: payload.channels,
         message: { title: payload.title, body: payload.body },
         ...(payload.contextKey ? { contextKey: payload.contextKey } : {}),
         ...(payload.channelRateLimits ? { channelRateLimits: payload.channelRateLimits } : {}),
-      };
-      const res = await fetch(`${baseUrl}/internal/notifications`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...this.tokens.authHeader() },
-        body: JSON.stringify(body),
       });
-      if (!res.ok) {
-        this.logger.warn(`Notification delivery failed: HTTP ${res.status}`);
-      }
     } catch (err) {
-      this.logger.warn(`Notification delivery error: ${(err as Error).message}`);
+      this.logger.warn(`Could not queue notification: ${(err as Error).message}`);
     }
   }
 }
