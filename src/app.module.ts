@@ -3,7 +3,11 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { PrismaModule } from './prisma/prisma.module';
 import { PrismaService } from './prisma/prisma.service';
 import { AuthzModule } from '@janikgeist/nexus-authz';
-import { MessagingModule, prismaOutboxStore } from '@janikgeist/nexus-messaging';
+import {
+  MessagingModule,
+  prismaIdempotencyStore,
+  prismaOutboxStore,
+} from '@janikgeist/nexus-messaging';
 import type { Prisma } from '@prisma/client';
 import { StorageModule } from './storage/storage.module';
 import { FoldersModule } from './folders/folders.module';
@@ -12,6 +16,7 @@ import { RetentionModule } from './retention/retention.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { InternalFilesModule } from './internal/internal-files.module';
 import { HealthController } from './health/health.controller';
+import { UserCleanupConsumer } from './users/user-cleanup.consumer';
 
 @Module({
   imports: [
@@ -25,6 +30,11 @@ import { HealthController } from './health/health.controller';
         useFactory: (prisma: PrismaService) =>
           prismaOutboxStore<Prisma.TransactionClient>((tx) => (tx ?? prisma).outboxMessage),
       },
+      idempotency: {
+        inject: [PrismaService],
+        useFactory: (prisma: PrismaService) =>
+          prismaIdempotencyStore(() => prisma.processedMessage),
+      },
     }),
     StorageModule,
     FoldersModule,
@@ -34,5 +44,6 @@ import { HealthController } from './health/health.controller';
     InternalFilesModule,
   ],
   controllers: [HealthController],
+  providers: [UserCleanupConsumer],
 })
 export class AppModule {}
