@@ -230,6 +230,12 @@ export class FilesService {
     return file;
   }
 
+  /** Thumbnail for any live file, for service-to-service callers (no owner check). */
+  async internalThumbnail(id: string): Promise<ThumbnailResult | null> {
+    const file = await this.internalGet(id);
+    return this.thumbnails.getThumbnail(file.objectKey, file.contentType);
+  }
+
   async internalStream(id: string): Promise<DownloadResult & { filename: string }> {
     const file = await this.internalGet(id);
     const result = await this.storage.download({ objectKey: file.objectKey });

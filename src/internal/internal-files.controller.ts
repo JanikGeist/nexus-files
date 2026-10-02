@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Res, UseGuards } from '@nestjs/common';
+import { Controller, Get, NotFoundException, Param, Res, UseGuards } from '@nestjs/common';
 import { DelegationGuard } from '@janikgeist/nexus-authz';
 import type { Response } from 'express';
 import { FilesService } from '../files/files.service';
@@ -39,6 +39,20 @@ export class InternalFilesController {
       sizeBytes: file.sizeBytes.toString(),
       downloadUrl: `/api/files/files/${file.id}/content`,
     };
+  }
+
+  /**
+   * The same small WebP the Files app shows (≤ 400 px, generated once and
+   * cached), so a calling service can list images without streaming the
+   * originals. 404 when the file type has no thumbnail.
+   */
+  @Get(':id/thumbnail')
+  async streamThumbnail(@Param('id') id: string, @Res() res: Response): Promise<void> {
+    const result = await this.files.internalThumbnail(id);
+    if (!result) throw new NotFoundException('No thumbnail available for this file type');
+    res.setHeader('Content-Type', result.contentType);
+    res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+    streamToResponse(result.stream, res);
   }
 
   @Get(':id/stream')
