@@ -1,15 +1,18 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
-import { OutboxService } from '@janikgeist/nexus-messaging';
-import { PrismaService } from '../prisma/prisma.service';
-import { STORAGE_ADAPTER, type StorageAdapter } from '../storage/storage.interface';
+import { Inject, Injectable, Logger } from "@nestjs/common";
+import { Cron, CronExpression } from "@nestjs/schedule";
+import { OutboxService } from "@janikgeist/nexus-messaging";
+import { PrismaService } from "../prisma/prisma.service";
+import {
+  STORAGE_ADAPTER,
+  type StorageAdapter,
+} from "../storage/storage.interface";
 
 const BATCH_SIZE = 50;
 
 /** Published once a file's bytes are gone for good. */
-export const FILE_DELETED = 'files.file.deleted';
+export const FILE_DELETED = "files.file.deleted";
 /** Published once a folder record is gone for good. */
-export const FOLDER_DELETED = 'files.folder.deleted';
+export const FOLDER_DELETED = "files.folder.deleted";
 
 export interface FileDeletedData {
   fileId: string;
@@ -38,15 +41,15 @@ export class RetentionService {
    */
   @Cron(CronExpression.EVERY_HOUR)
   async runHardDeletes(): Promise<void> {
-    this.logger.debug('Running retention hard-delete pass');
+    this.logger.debug("Running retention hard-delete pass");
 
     const jobs = await this.prisma.deletionJob.findMany({
       where: {
-        status: 'pending',
+        status: "pending",
         hardDeleteAfter: { lte: new Date() },
       },
       take: BATCH_SIZE,
-      orderBy: { hardDeleteAfter: 'asc' },
+      orderBy: { hardDeleteAfter: "asc" },
     });
 
     if (jobs.length === 0) return;
@@ -55,15 +58,19 @@ export class RetentionService {
 
     for (const job of jobs) {
       try {
-        if (job.resourceType === 'file') {
-          await this.processFileDeletion(job.resourceId, job.objectKey, job.storageBackend);
+        if (job.resourceType === "file") {
+          await this.processFileDeletion(
+            job.resourceId,
+            job.objectKey,
+            job.storageBackend,
+          );
         } else {
           await this.processFolderDeletion(job.resourceId);
         }
 
         await this.prisma.deletionJob.update({
           where: { id: job.id },
-          data: { status: 'done' },
+          data: { status: "done" },
         });
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : String(err);
@@ -75,7 +82,7 @@ export class RetentionService {
           data: {
             attempts: { increment: 1 },
             lastError: message,
-            status: job.attempts + 1 >= 5 ? 'failed' : 'pending',
+            status: job.attempts + 1 >= 5 ? "failed" : "pending",
           },
         });
       }
@@ -92,8 +99,8 @@ export class RetentionService {
         await this.storage.deleteObject({ objectKey });
       } catch (err: unknown) {
         // Object already gone is acceptable
-        const name = err instanceof Error ? err.constructor.name : '';
-        if (name !== 'NoSuchKey' && name !== 'NotFound') throw err;
+        const name = err instanceof Error ? err.constructor.name : "";
+        if (name !== "NoSuchKey" && name !== "NotFound") throw err;
       }
     }
 
@@ -105,7 +112,10 @@ export class RetentionService {
         select: { ownerUserId: true },
       });
       if (!file) return;
-      await tx.file.update({ where: { id: fileId }, data: { hardDeletedAt: new Date() } });
+      await tx.file.update({
+        where: { id: fileId },
+        data: { hardDeletedAt: new Date() },
+      });
       const data: FileDeletedData = { fileId, ownerUserId: file.ownerUserId };
       await this.outbox.enqueueEvent(FILE_DELETED, data, { tx });
     });
@@ -120,7 +130,10 @@ export class RetentionService {
       });
       if (!folder) return;
       await tx.folder.delete({ where: { id: folderId } });
-      const data: FolderDeletedData = { folderId, ownerUserId: folder.ownerUserId };
+      const data: FolderDeletedData = {
+        folderId,
+        ownerUserId: folder.ownerUserId,
+      };
       await this.outbox.enqueueEvent(FOLDER_DELETED, data, { tx });
     });
   }

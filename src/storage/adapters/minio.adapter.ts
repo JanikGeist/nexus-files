@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
 import {
   S3Client,
   HeadObjectCommand,
@@ -8,15 +8,15 @@ import {
   PutBucketPolicyCommand,
   PutObjectCommand,
   GetObjectCommand,
-} from '@aws-sdk/client-s3';
-import type { Readable } from 'stream';
+} from "@aws-sdk/client-s3";
+import type { Readable } from "stream";
 import type {
   StorageAdapter,
   UploadParams,
   DownloadParams,
   DownloadResult,
   ObjectInfo,
-} from '../storage.interface';
+} from "../storage.interface";
 
 @Injectable()
 export class MinioAdapter implements StorageAdapter, OnModuleInit {
@@ -25,28 +25,28 @@ export class MinioAdapter implements StorageAdapter, OnModuleInit {
   private readonly bucket: string;
 
   constructor() {
-    const endpoint = process.env['MINIO_ENDPOINT'] ?? 'minio';
-    const port = parseInt(process.env['MINIO_PORT'] ?? '9000', 10);
-    const useSsl = process.env['MINIO_USE_SSL'] === 'true';
-    const accessKey = process.env['MINIO_ACCESS_KEY'] ?? '';
-    const secretKey = process.env['MINIO_SECRET_KEY'] ?? '';
+    const endpoint = process.env["MINIO_ENDPOINT"] ?? "minio";
+    const port = parseInt(process.env["MINIO_PORT"] ?? "9000", 10);
+    const useSsl = process.env["MINIO_USE_SSL"] === "true";
+    const accessKey = process.env["MINIO_ACCESS_KEY"] ?? "";
+    const secretKey = process.env["MINIO_SECRET_KEY"] ?? "";
 
-    this.bucket = process.env['MINIO_BUCKET'] ?? 'nexus-files';
+    this.bucket = process.env["MINIO_BUCKET"] ?? "nexus-files";
 
     // Gallery views fetch many objects in parallel; the SDK's default pool of
     // 50 sockets is easily saturated. Raise the cap and keep connections alive
     // for reuse. Only connectionTimeout is set — socket/request idle timeouts
     // are left disabled so slow large downloads (client backpressure) are not
     // torn down mid-transfer.
-    const maxSockets = parseInt(process.env['MINIO_MAX_SOCKETS'] ?? '256', 10);
+    const maxSockets = parseInt(process.env["MINIO_MAX_SOCKETS"] ?? "256", 10);
 
     this.client = new S3Client({
-      region: 'us-east-1',
+      region: "us-east-1",
       credentials: { accessKeyId: accessKey, secretAccessKey: secretKey },
       forcePathStyle: true,
-      requestChecksumCalculation: 'WHEN_REQUIRED' as const,
-      responseChecksumValidation: 'WHEN_REQUIRED' as const,
-      endpoint: `${useSsl ? 'https' : 'http'}://${endpoint}:${port}`,
+      requestChecksumCalculation: "WHEN_REQUIRED" as const,
+      responseChecksumValidation: "WHEN_REQUIRED" as const,
+      endpoint: `${useSsl ? "https" : "http"}://${endpoint}:${port}`,
       requestHandler: {
         connectionTimeout: 5000,
         httpAgent: { keepAlive: true, maxSockets },
@@ -85,7 +85,7 @@ export class MinioAdapter implements StorageAdapter, OnModuleInit {
 
     return {
       stream: resp.Body as unknown as Readable,
-      contentType: resp.ContentType ?? 'application/octet-stream',
+      contentType: resp.ContentType ?? "application/octet-stream",
       sizeBytes: BigInt(resp.ContentLength ?? 0),
       statusCode: params.range ? 206 : 200,
       ...(resp.ContentRange ? { contentRange: resp.ContentRange } : {}),
@@ -99,8 +99,8 @@ export class MinioAdapter implements StorageAdapter, OnModuleInit {
       );
       return {
         sizeBytes: result.ContentLength ?? 0,
-        etag: result.ETag ?? '',
-        contentType: result.ContentType ?? '',
+        etag: result.ETag ?? "",
+        contentType: result.ContentType ?? "",
       };
     } catch (err: unknown) {
       if (isS3NotFound(err)) return null;
@@ -109,7 +109,9 @@ export class MinioAdapter implements StorageAdapter, OnModuleInit {
   }
 
   async deleteObject(params: { objectKey: string }): Promise<void> {
-    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: params.objectKey }));
+    await this.client.send(
+      new DeleteObjectCommand({ Bucket: this.bucket, Key: params.objectKey }),
+    );
   }
 
   private async ensureBucketExists(): Promise<void> {
@@ -118,24 +120,36 @@ export class MinioAdapter implements StorageAdapter, OnModuleInit {
       await this.client.send(new HeadBucketCommand({ Bucket: this.bucket }));
     } catch (err: unknown) {
       if (isS3NotFound(err)) {
-        await this.client.send(new CreateBucketCommand({ Bucket: this.bucket }));
+        await this.client.send(
+          new CreateBucketCommand({ Bucket: this.bucket }),
+        );
         this.logger.log(`Created bucket: ${this.bucket}`);
         created = true;
       } else {
-        this.logger.warn(`Could not verify bucket "${this.bucket}": ${String(err)}`);
+        this.logger.warn(
+          `Could not verify bucket "${this.bucket}": ${String(err)}`,
+        );
         return;
       }
     }
 
     if (created) {
       try {
-        const privatePolicy = JSON.stringify({ Version: '2012-10-17', Statement: [] });
+        const privatePolicy = JSON.stringify({
+          Version: "2012-10-17",
+          Statement: [],
+        });
         await this.client.send(
-          new PutBucketPolicyCommand({ Bucket: this.bucket, Policy: privatePolicy }),
+          new PutBucketPolicyCommand({
+            Bucket: this.bucket,
+            Policy: privatePolicy,
+          }),
         );
         this.logger.log(`Applied private bucket policy to: ${this.bucket}`);
       } catch (err: unknown) {
-        this.logger.warn(`Could not set bucket policy for "${this.bucket}": ${String(err)}`);
+        this.logger.warn(
+          `Could not set bucket policy for "${this.bucket}": ${String(err)}`,
+        );
       }
     }
   }
@@ -143,11 +157,12 @@ export class MinioAdapter implements StorageAdapter, OnModuleInit {
 
 function isS3NotFound(err: unknown): boolean {
   return (
-    typeof err === 'object' &&
+    typeof err === "object" &&
     err !== null &&
-    ('$metadata' in err
-      ? (err as { $metadata: { httpStatusCode?: number } }).$metadata.httpStatusCode === 404
-      : ('name' in err && (err as { name: string }).name === 'NotFound') ||
-        ('name' in err && (err as { name: string }).name === 'NoSuchBucket'))
+    ("$metadata" in err
+      ? (err as { $metadata: { httpStatusCode?: number } }).$metadata
+          .httpStatusCode === 404
+      : ("name" in err && (err as { name: string }).name === "NotFound") ||
+        ("name" in err && (err as { name: string }).name === "NoSuchBucket"))
   );
 }

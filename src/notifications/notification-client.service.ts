@@ -1,8 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { OutboxService } from '@janikgeist/nexus-messaging';
+import { Injectable, Logger } from "@nestjs/common";
+import { OutboxService } from "@janikgeist/nexus-messaging";
 
 /** nexus-notifications consumes this command from `nexus.commands`. */
-export const SEND_NOTIFICATION_COMMAND = 'notifications.send';
+export const SEND_NOTIFICATION_COMMAND = "notifications.send";
 
 export interface NotificationPayload {
   recipientUserId: string;
@@ -27,15 +27,19 @@ export class NotificationClientService {
   async send(payload: NotificationPayload): Promise<void> {
     try {
       await this.outbox.enqueueCommand(SEND_NOTIFICATION_COMMAND, {
-        recipientType: 'user',
+        recipientType: "user",
         recipientUserId: payload.recipientUserId,
         channels: payload.channels,
         message: { title: payload.title, body: payload.body },
         ...(payload.contextKey ? { contextKey: payload.contextKey } : {}),
-        ...(payload.channelRateLimits ? { channelRateLimits: payload.channelRateLimits } : {}),
+        ...(payload.channelRateLimits
+          ? { channelRateLimits: payload.channelRateLimits }
+          : {}),
       });
     } catch (err) {
-      this.logger.warn(`Could not queue notification: ${(err as Error).message}`);
+      this.logger.warn(
+        `Could not queue notification: ${(err as Error).message}`,
+      );
     }
   }
 }

@@ -1,12 +1,17 @@
-import { type INestApplication, ValidationPipe } from '@nestjs/common';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import { ProblemDetailsFilter, problemValidationExceptionFactory } from '@janikgeist/nexus-http';
-import * as bodyParser from 'body-parser';
-import type { Request, Response, NextFunction } from 'express';
+import { type INestApplication, ValidationPipe } from "@nestjs/common";
+import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
+import {
+  ProblemDetailsFilter,
+  problemValidationExceptionFactory,
+} from "@janikgeist/nexus-http";
+import * as bodyParser from "body-parser";
+import type { Request, Response, NextFunction } from "express";
 
 // Prisma maps size_bytes to BigInt; JSON.stringify doesn't handle BigInt natively.
 // Serializing as a string preserves precision for very large files (> 2^53 bytes).
-(BigInt.prototype as unknown as { toJSON: () => string }).toJSON = function (this: bigint): string {
+(BigInt.prototype as unknown as { toJSON: () => string }).toJSON = function (
+  this: bigint,
+): string {
   return this.toString();
 };
 
@@ -21,8 +26,8 @@ export function configureApp(app: INestApplication): void {
   // buffering it in memory. The path seen here is after Traefik's
   // strip-api-service middleware removes the /api/files prefix.
   app.use((req: Request, res: Response, next: NextFunction) => {
-    if (req.method === 'POST' && req.path === '/uploads') return next();
-    bodyParser.json({ limit: '1mb' })(req, res, next);
+    if (req.method === "POST" && req.path === "/uploads") return next();
+    bodyParser.json({ limit: "1mb" })(req, res, next);
   });
 
   app.useGlobalFilters(new ProblemDetailsFilter());
@@ -36,11 +41,15 @@ export function configureApp(app: INestApplication): void {
   );
 
   const swaggerConfig = new DocumentBuilder()
-    .setTitle('nexus-files API')
-    .setDescription('File storage service — folder/file management with signed upload/download')
-    .setVersion('1.0')
-    .addServer('/api/files')
+    .setTitle("nexus-files API")
+    .setDescription(
+      "File storage service — folder/file management with signed upload/download",
+    )
+    .setVersion("1.0")
+    .addServer("/api/files")
     .build();
   const document = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup('docs', app, document, { jsonDocumentUrl: 'openapi.json' });
+  SwaggerModule.setup("docs", app, document, {
+    jsonDocumentUrl: "openapi.json",
+  });
 }

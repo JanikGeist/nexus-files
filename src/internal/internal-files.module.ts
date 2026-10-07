@@ -1,6 +1,6 @@
-import { Module } from '@nestjs/common';
-import { InternalFilesController } from './internal-files.controller';
-import { FilesModule } from '../files/files.module';
+import { Module } from "@nestjs/common";
+import { InternalFilesController } from "./internal-files.controller";
+import { FilesModule } from "../files/files.module";
 
 @Module({
   imports: [FilesModule],

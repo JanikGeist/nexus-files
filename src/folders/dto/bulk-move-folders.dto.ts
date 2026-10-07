@@ -5,13 +5,13 @@ import {
   IsOptional,
   IsUUID,
   ValidateIf,
-} from 'class-validator';
+} from "class-validator";
 
 export class BulkMoveFoldersDto {
   @IsArray()
   @ArrayNotEmpty()
   @ArrayMaxSize(100)
-  @IsUUID('4', { each: true })
+  @IsUUID("4", { each: true })
   ids!: string[];
 
   /** null = move to root */

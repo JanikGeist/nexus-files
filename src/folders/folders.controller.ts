@@ -10,16 +10,20 @@ import {
   Post,
   Query,
   UseGuards,
-} from '@nestjs/common';
-import { CurrentIdentity, ForwardedIdentityGuard, type Identity } from '@janikgeist/nexus-authz';
-import { FoldersService } from './folders.service';
-import { CreateFolderDto } from './dto/create-folder.dto';
-import { UpdateFolderDto } from './dto/update-folder.dto';
-import { ListChildrenQueryDto } from './dto/list-children-query.dto';
-import { BulkFolderIdsDto } from './dto/bulk-folder-ids.dto';
-import { BulkMoveFoldersDto } from './dto/bulk-move-folders.dto';
+} from "@nestjs/common";
+import {
+  CurrentIdentity,
+  ForwardedIdentityGuard,
+  type Identity,
+} from "@janikgeist/nexus-authz";
+import { FoldersService } from "./folders.service";
+import { CreateFolderDto } from "./dto/create-folder.dto";
+import { UpdateFolderDto } from "./dto/update-folder.dto";
+import { ListChildrenQueryDto } from "./dto/list-children-query.dto";
+import { BulkFolderIdsDto } from "./dto/bulk-folder-ids.dto";
+import { BulkMoveFoldersDto } from "./dto/bulk-move-folders.dto";
 
-@Controller('folders')
+@Controller("folders")
 @UseGuards(ForwardedIdentityGuard)
 export class FoldersController {
   constructor(private readonly folders: FoldersService) {}
@@ -29,53 +33,75 @@ export class FoldersController {
     return this.folders.create(identity.userId, dto);
   }
 
-  @Get('root')
-  listRoot(@CurrentIdentity() identity: Identity, @Query() query: ListChildrenQueryDto) {
-    return this.folders.listRootFolders(identity.userId, query.cursor, query.limit ?? 50);
+  @Get("root")
+  listRoot(
+    @CurrentIdentity() identity: Identity,
+    @Query() query: ListChildrenQueryDto,
+  ) {
+    return this.folders.listRootFolders(
+      identity.userId,
+      query.cursor,
+      query.limit ?? 50,
+    );
   }
 
   // Bulk routes must come before /:id to avoid "bulk" being matched as a param
-  @Delete('bulk')
+  @Delete("bulk")
   @HttpCode(HttpStatus.NO_CONTENT)
-  bulkDelete(@CurrentIdentity() identity: Identity, @Body() dto: BulkFolderIdsDto) {
+  bulkDelete(
+    @CurrentIdentity() identity: Identity,
+    @Body() dto: BulkFolderIdsDto,
+  ) {
     return this.folders.bulkDelete(identity.userId, dto.ids);
   }
 
-  @Patch('bulk/move')
+  @Patch("bulk/move")
   @HttpCode(HttpStatus.NO_CONTENT)
-  bulkMove(@CurrentIdentity() identity: Identity, @Body() dto: BulkMoveFoldersDto) {
-    return this.folders.bulkMove(identity.userId, dto.ids, dto.parentId ?? null);
+  bulkMove(
+    @CurrentIdentity() identity: Identity,
+    @Body() dto: BulkMoveFoldersDto,
+  ) {
+    return this.folders.bulkMove(
+      identity.userId,
+      dto.ids,
+      dto.parentId ?? null,
+    );
   }
 
-  @Get(':id')
-  get(@CurrentIdentity() identity: Identity, @Param('id') id: string) {
+  @Get(":id")
+  get(@CurrentIdentity() identity: Identity, @Param("id") id: string) {
     return this.folders.get(identity.userId, id);
   }
 
-  @Get(':id/children')
+  @Get(":id/children")
   listChildren(
     @CurrentIdentity() identity: Identity,
-    @Param('id') id: string,
+    @Param("id") id: string,
     @Query() query: ListChildrenQueryDto,
   ) {
-    return this.folders.listChildren(identity.userId, id, query.cursor, query.limit ?? 50);
+    return this.folders.listChildren(
+      identity.userId,
+      id,
+      query.cursor,
+      query.limit ?? 50,
+    );
   }
 
-  @Patch(':id')
+  @Patch(":id")
   update(
     @CurrentIdentity() identity: Identity,
-    @Param('id') id: string,
+    @Param("id") id: string,
     @Body() dto: UpdateFolderDto,
   ) {
     return this.folders.update(identity.userId, id, dto);
   }
 
-  @Delete(':id')
+  @Delete(":id")
   softDelete(
     @CurrentIdentity() identity: Identity,
-    @Param('id') id: string,
-    @Query('recursive') recursive?: string,
+    @Param("id") id: string,
+    @Query("recursive") recursive?: string,
   ) {
-    return this.folders.softDelete(identity.userId, id, recursive === 'true');
+    return this.folders.softDelete(identity.userId, id, recursive === "true");
   }
 }

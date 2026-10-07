@@ -1,18 +1,21 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
-import { spawn } from 'child_process';
-import { randomUUID } from 'crypto';
-import { createWriteStream } from 'fs';
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { pipeline } from 'stream/promises';
-import { Readable } from 'stream';
-import sharp from 'sharp';
-import { STORAGE_ADAPTER, type StorageAdapter } from '../storage/storage.interface';
+import { Inject, Injectable, Logger } from "@nestjs/common";
+import { spawn } from "child_process";
+import { randomUUID } from "crypto";
+import { createWriteStream } from "fs";
+import { mkdtemp, rm } from "fs/promises";
+import { tmpdir } from "os";
+import { join } from "path";
+import { pipeline } from "stream/promises";
+import { Readable } from "stream";
+import sharp from "sharp";
+import {
+  STORAGE_ADAPTER,
+  type StorageAdapter,
+} from "../storage/storage.interface";
 
-const THUMB_PREFIX = 'thumb/';
+const THUMB_PREFIX = "thumb/";
 const THUMB_MAX_DIM = 400;
-const THUMB_CONTENT_TYPE = 'image/webp';
+const THUMB_CONTENT_TYPE = "image/webp";
 
 export interface ThumbnailResult {
   stream: Readable;
@@ -30,16 +33,21 @@ export interface ThumbnailResult {
 export class ThumbnailService {
   private readonly logger = new Logger(ThumbnailService.name);
 
-  constructor(@Inject(STORAGE_ADAPTER) private readonly storage: StorageAdapter) {}
+  constructor(
+    @Inject(STORAGE_ADAPTER) private readonly storage: StorageAdapter,
+  ) {}
 
   /**
    * Returns a thumbnail stream for the given object, or `null` if the content
    * type has no thumbnail (caller should fall back to an icon). Video frame
    * extraction failures also resolve to `null` rather than throwing.
    */
-  async getThumbnail(objectKey: string, contentType: string): Promise<ThumbnailResult | null> {
-    const isImage = contentType.startsWith('image/');
-    const isVideo = contentType.startsWith('video/');
+  async getThumbnail(
+    objectKey: string,
+    contentType: string,
+  ): Promise<ThumbnailResult | null> {
+    const isImage = contentType.startsWith("image/");
+    const isVideo = contentType.startsWith("video/");
     if (!isImage && !isVideo) return null;
 
     const thumbKey = THUMB_PREFIX + objectKey;
@@ -52,11 +60,15 @@ export class ThumbnailService {
 
     let buffer: Buffer;
     try {
-      buffer = isVideo ? await this.generateVideo(objectKey) : await this.generateImage(objectKey);
+      buffer = isVideo
+        ? await this.generateVideo(objectKey)
+        : await this.generateImage(objectKey);
     } catch (err: unknown) {
       // Best-effort: a failed extraction (corrupt file, unsupported codec)
       // falls back to an icon in the UI rather than erroring the request.
-      this.logger.warn(`Failed to generate thumbnail for ${objectKey}: ${String(err)}`);
+      this.logger.warn(
+        `Failed to generate thumbnail for ${objectKey}: ${String(err)}`,
+      );
       return null;
     }
 
@@ -70,7 +82,9 @@ export class ThumbnailService {
         sizeBytes: buffer.length,
       })
       .catch((err: unknown) => {
-        this.logger.warn(`Failed to cache thumbnail ${thumbKey}: ${String(err)}`);
+        this.logger.warn(
+          `Failed to cache thumbnail ${thumbKey}: ${String(err)}`,
+        );
       });
 
     return { stream: Readable.from(buffer), contentType: THUMB_CONTENT_TYPE };
@@ -78,14 +92,17 @@ export class ThumbnailService {
 
   private async generateImage(objectKey: string): Promise<Buffer> {
     const original = await this.storage.download({ objectKey });
-    const transformer = sharp({ failOn: 'none' })
+    const transformer = sharp({ failOn: "none" })
       .rotate() // honour EXIF orientation before resizing
-      .resize(THUMB_MAX_DIM, THUMB_MAX_DIM, { fit: 'inside', withoutEnlargement: true })
+      .resize(THUMB_MAX_DIM, THUMB_MAX_DIM, {
+        fit: "inside",
+        withoutEnlargement: true,
+      })
       .webp({ quality: 75 });
 
     // pipe() does not forward source errors to the destination — wire them
     // through so a failed download rejects toBuffer() instead of hanging.
-    original.stream.on('error', (err) => transformer.destroy(err));
+    original.stream.on("error", (err) => transformer.destroy(err));
     original.stream.pipe(transformer);
 
     return transformer.toBuffer();
@@ -99,7 +116,7 @@ export class ThumbnailService {
    * sharp pipeline as images.
    */
   private async generateVideo(objectKey: string): Promise<Buffer> {
-    const dir = await mkdtemp(join(tmpdir(), 'nexus-thumb-'));
+    const dir = await mkdtemp(join(tmpdir(), "nexus-thumb-"));
     const inputPath = join(dir, `${randomUUID()}.bin`);
     try {
       const original = await this.storage.download({ objectKey });
@@ -109,10 +126,13 @@ export class ThumbnailService {
       // for clips shorter than a second.
       let frame = await this.extractFrame(inputPath, 1);
       if (frame.length === 0) frame = await this.extractFrame(inputPath, 0);
-      if (frame.length === 0) throw new Error('ffmpeg produced no frame');
+      if (frame.length === 0) throw new Error("ffmpeg produced no frame");
 
-      return sharp(frame, { failOn: 'none' })
-        .resize(THUMB_MAX_DIM, THUMB_MAX_DIM, { fit: 'inside', withoutEnlargement: true })
+      return sharp(frame, { failOn: "none" })
+        .resize(THUMB_MAX_DIM, THUMB_MAX_DIM, {
+          fit: "inside",
+          withoutEnlargement: true,
+        })
         .webp({ quality: 75 })
         .toBuffer();
     } finally {
@@ -120,34 +140,40 @@ export class ThumbnailService {
     }
   }
 
-  private extractFrame(inputPath: string, seekSeconds: number): Promise<Buffer> {
+  private extractFrame(
+    inputPath: string,
+    seekSeconds: number,
+  ): Promise<Buffer> {
     return new Promise((resolve, reject) => {
-      const proc = spawn('ffmpeg', [
-        '-loglevel',
-        'error',
-        '-ss',
+      const proc = spawn("ffmpeg", [
+        "-loglevel",
+        "error",
+        "-ss",
         String(seekSeconds),
-        '-i',
+        "-i",
         inputPath,
-        '-frames:v',
-        '1',
-        '-f',
-        'image2pipe',
-        '-vcodec',
-        'png',
-        'pipe:1',
+        "-frames:v",
+        "1",
+        "-f",
+        "image2pipe",
+        "-vcodec",
+        "png",
+        "pipe:1",
       ]);
 
       const chunks: Buffer[] = [];
-      let stderr = '';
-      proc.stdout.on('data', (c: Buffer) => chunks.push(c));
-      proc.stderr.on('data', (c: Buffer) => {
+      let stderr = "";
+      proc.stdout.on("data", (c: Buffer) => chunks.push(c));
+      proc.stderr.on("data", (c: Buffer) => {
         stderr += c.toString();
       });
-      proc.on('error', reject); // e.g. ffmpeg binary not found
-      proc.on('close', (code) => {
+      proc.on("error", reject); // e.g. ffmpeg binary not found
+      proc.on("close", (code) => {
         if (code === 0) resolve(Buffer.concat(chunks));
-        else reject(new Error(`ffmpeg exited with code ${code}: ${stderr.trim()}`));
+        else
+          reject(
+            new Error(`ffmpeg exited with code ${code}: ${stderr.trim()}`),
+          );
       });
     });
   }

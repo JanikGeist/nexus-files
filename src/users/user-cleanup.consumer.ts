@@ -1,9 +1,13 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { EVENTS_EXCHANGE, MessageConsumers, PoisonMessageError } from '@janikgeist/nexus-messaging';
-import { PrismaService } from '../prisma/prisma.service';
+import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
+import {
+  EVENTS_EXCHANGE,
+  MessageConsumers,
+  PoisonMessageError,
+} from "@janikgeist/nexus-messaging";
+import { PrismaService } from "../prisma/prisma.service";
 
 /** Published by nexus-user after an admin deleted a user. */
-export const USER_DELETED = 'user.user.deleted';
+export const USER_DELETED = "user.user.deleted";
 
 export interface UserDeleted {
   /** The deleted user's Keycloak sub. */
@@ -28,7 +32,7 @@ export class UserCleanupConsumer implements OnModuleInit {
 
   async onModuleInit(): Promise<void> {
     await this.consumers.register<UserDeleted>({
-      purpose: 'user-cleanup',
+      purpose: "user-cleanup",
       bindings: [{ exchange: EVENTS_EXCHANGE, routingKey: USER_DELETED }],
       validate: toUserDeleted,
       handle: async ({ data }) => {
@@ -41,7 +45,10 @@ export class UserCleanupConsumer implements OnModuleInit {
   }
 
   /** Idempotent: only rows not already in the trash are touched. */
-  removeUser(userId: string, now: Date = new Date()): Promise<{ files: number; folders: number }> {
+  removeUser(
+    userId: string,
+    now: Date = new Date(),
+  ): Promise<{ files: number; folders: number }> {
     return this.prisma.$transaction(async (tx) => {
       const files = await tx.file.findMany({
         where: { ownerUserId: userId, deletedAt: null },
@@ -51,7 +58,8 @@ export class UserCleanupConsumer implements OnModuleInit {
         where: { ownerUserId: userId, deletedAt: null },
         select: { id: true },
       });
-      if (files.length === 0 && folders.length === 0) return { files: 0, folders: 0 };
+      if (files.length === 0 && folders.length === 0)
+        return { files: 0, folders: 0 };
 
       await tx.file.updateMany({
         where: { id: { in: files.map((f) => f.id) } },
@@ -64,14 +72,14 @@ export class UserCleanupConsumer implements OnModuleInit {
       await tx.deletionJob.createMany({
         data: [
           ...files.map((f) => ({
-            resourceType: 'file',
+            resourceType: "file",
             resourceId: f.id,
             objectKey: f.objectKey,
             storageBackend: f.storageBackend,
             hardDeleteAfter: now,
           })),
           ...folders.map((f) => ({
-            resourceType: 'folder',
+            resourceType: "folder",
             resourceId: f.id,
             hardDeleteAfter: now,
           })),
@@ -84,8 +92,8 @@ export class UserCleanupConsumer implements OnModuleInit {
 
 export function toUserDeleted(data: unknown): UserDeleted {
   const userId = (data as { userId?: unknown } | null)?.userId;
-  if (typeof userId !== 'string' || userId === '') {
-    throw new PoisonMessageError('user.user.deleted without a userId');
+  if (typeof userId !== "string" || userId === "") {
+    throw new PoisonMessageError("user.user.deleted without a userId");
   }
   return { userId };
 }

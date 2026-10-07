@@ -1,11 +1,18 @@
-import { Controller, Get, NotFoundException, Param, Res, UseGuards } from '@nestjs/common';
-import { DelegationGuard } from '@janikgeist/nexus-authz';
-import type { Response } from 'express';
-import { FilesService } from '../files/files.service';
-import { streamToResponse } from '../common/stream-to-response';
-import { setDownloadHeaders } from '../common/download-headers';
+import {
+  Controller,
+  Get,
+  NotFoundException,
+  Param,
+  Res,
+  UseGuards,
+} from "@nestjs/common";
+import { DelegationGuard } from "@janikgeist/nexus-authz";
+import type { Response } from "express";
+import { FilesService } from "../files/files.service";
+import { streamToResponse } from "../common/stream-to-response";
+import { setDownloadHeaders } from "../common/download-headers";
 
-@Controller('internal/files')
+@Controller("internal/files")
 @UseGuards(DelegationGuard)
 export class InternalFilesController {
   constructor(private readonly files: FilesService) {}
@@ -18,8 +25,8 @@ export class InternalFilesController {
    * accepts images on a comment) without having to fetch the bytes to find
    * out what they are.
    */
-  @Get(':id')
-  async getFile(@Param('id') id: string): Promise<{
+  @Get(":id")
+  async getFile(@Param("id") id: string): Promise<{
     id: string;
     ownerUserId: string;
     filename: string;
@@ -46,23 +53,31 @@ export class InternalFilesController {
    * cached), so a calling service can list images without streaming the
    * originals. 404 when the file type has no thumbnail.
    */
-  @Get(':id/thumbnail')
-  async streamThumbnail(@Param('id') id: string, @Res() res: Response): Promise<void> {
+  @Get(":id/thumbnail")
+  async streamThumbnail(
+    @Param("id") id: string,
+    @Res() res: Response,
+  ): Promise<void> {
     const result = await this.files.internalThumbnail(id);
-    if (!result) throw new NotFoundException('No thumbnail available for this file type');
-    res.setHeader('Content-Type', result.contentType);
-    res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+    if (!result)
+      throw new NotFoundException("No thumbnail available for this file type");
+    res.setHeader("Content-Type", result.contentType);
+    res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
     streamToResponse(result.stream, res);
   }
 
-  @Get(':id/stream')
-  async streamFile(@Param('id') id: string, @Res() res: Response): Promise<void> {
-    const { stream, contentType, sizeBytes, filename } = await this.files.internalStream(id);
+  @Get(":id/stream")
+  async streamFile(
+    @Param("id") id: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    const { stream, contentType, sizeBytes, filename } =
+      await this.files.internalStream(id);
     setDownloadHeaders(res, {
       filename,
       contentType,
       sizeBytes,
-      disposition: 'inline',
+      disposition: "inline",
     });
     streamToResponse(stream, res);
   }
