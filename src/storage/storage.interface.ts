@@ -1,4 +1,4 @@
-import type { Readable } from 'stream';
+import type { Readable } from "stream";
 
 export interface UploadParams {
   objectKey: string;
@@ -39,4 +39,4 @@ export interface StorageAdapter {
   deleteObject(params: { objectKey: string }): Promise<void>;
 }
 
-export const STORAGE_ADAPTER = Symbol('STORAGE_ADAPTER');
+export const STORAGE_ADAPTER = Symbol("STORAGE_ADAPTER");

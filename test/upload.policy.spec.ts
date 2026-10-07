@@ -1,5 +1,5 @@
-import { BadRequestException } from '@nestjs/common';
-import { BLOCKED_MIME_PREFIXES } from '../src/files/upload.service';
+import { BadRequestException } from "@nestjs/common";
+import { BLOCKED_MIME_PREFIXES } from "../src/files/upload.service";
 
 /**
  * Mirrors the validateMimeType logic from UploadService.
@@ -8,30 +8,32 @@ import { BLOCKED_MIME_PREFIXES } from '../src/files/upload.service';
 function validateMimeType(contentType: string): void {
   const lower = contentType.toLowerCase();
   for (const blocked of BLOCKED_MIME_PREFIXES) {
-    if (lower === blocked || lower.startsWith(blocked + ';')) {
-      throw new BadRequestException(`Content type "${contentType}" is not allowed.`);
+    if (lower === blocked || lower.startsWith(blocked + ";")) {
+      throw new BadRequestException(
+        `Content type "${contentType}" is not allowed.`,
+      );
     }
   }
 }
 
-describe('MIME type policy', () => {
+describe("MIME type policy", () => {
   const allowed = [
-    'image/png',
-    'image/jpeg',
-    'application/pdf',
-    'text/plain',
-    'application/json',
-    'video/mp4',
-    'application/zip',
+    "image/png",
+    "image/jpeg",
+    "application/pdf",
+    "text/plain",
+    "application/json",
+    "video/mp4",
+    "application/zip",
   ];
 
   const blocked = [
-    'application/x-msdownload',
-    'application/x-executable',
-    'application/x-sh',
-    'text/x-sh',
-    'text/x-shellscript',
-    'application/x-sh; charset=utf-8',
+    "application/x-msdownload",
+    "application/x-executable",
+    "application/x-sh",
+    "text/x-sh",
+    "text/x-shellscript",
+    "application/x-sh; charset=utf-8",
   ];
 
   for (const mime of allowed) {

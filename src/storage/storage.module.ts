@@ -1,6 +1,6 @@
-import { Module } from '@nestjs/common';
-import { MinioAdapter } from './adapters/minio.adapter';
-import { STORAGE_ADAPTER } from './storage.interface';
+import { Module } from "@nestjs/common";
+import { MinioAdapter } from "./adapters/minio.adapter";
+import { STORAGE_ADAPTER } from "./storage.interface";
 
 @Module({
   providers: [

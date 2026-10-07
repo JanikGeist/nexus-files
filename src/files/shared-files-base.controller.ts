@@ -10,13 +10,13 @@ import {
   Patch,
   Req,
   Res,
-} from '@nestjs/common';
-import type { Request, Response } from 'express';
-import { FilesService } from './files.service';
-import { UpdateFileDto } from './dto/update-file.dto';
-import { NotificationBatcherService } from '../notifications/notification-batcher.service';
-import { streamToResponse } from '../common/stream-to-response';
-import { setDownloadHeaders } from '../common/download-headers';
+} from "@nestjs/common";
+import type { Request, Response } from "express";
+import { FilesService } from "./files.service";
+import { UpdateFileDto } from "./dto/update-file.dto";
+import { NotificationBatcherService } from "../notifications/notification-batcher.service";
+import { streamToResponse } from "../common/stream-to-response";
+import { setDownloadHeaders } from "../common/download-headers";
 
 export class SharedFilesControllerBase {
   protected readonly routeBase: string;
@@ -29,24 +29,24 @@ export class SharedFilesControllerBase {
     this.routeBase = routeBase;
   }
 
-  @Get(':id')
-  async get(@Req() req: Request, @Param('id') id: string) {
+  @Get(":id")
+  async get(@Req() req: Request, @Param("id") id: string) {
     this.assertFileToken(req, id);
     return this.files.adminGet(id);
   }
 
-  @Get(':id/download-url')
-  async getDownloadUrl(@Req() req: Request, @Param('id') id: string) {
+  @Get(":id/download-url")
+  async getDownloadUrl(@Req() req: Request, @Param("id") id: string) {
     this.assertFileToken(req, id);
     await this.files.adminGet(id);
     return { downloadUrl: `/api/files/${this.routeBase}/${id}/content` };
   }
 
-  @Get(':id/content')
+  @Get(":id/content")
   async streamContent(
     @Req() req: Request,
-    @Param('id') id: string,
-    @Headers('range') range: string | undefined,
+    @Param("id") id: string,
+    @Headers("range") range: string | undefined,
     @Res() res: Response,
   ) {
     this.assertFileToken(req, id);
@@ -56,45 +56,55 @@ export class SharedFilesControllerBase {
       filename: result.filename,
       contentType: result.contentType,
       sizeBytes: result.sizeBytes,
-      disposition: 'attachment',
+      disposition: "attachment",
       contentRange: result.contentRange,
     });
     streamToResponse(result.stream, res);
   }
 
-  @Patch(':id')
-  async update(@Req() req: Request, @Param('id') id: string, @Body() dto: UpdateFileDto) {
+  @Patch(":id")
+  async update(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() dto: UpdateFileDto,
+  ) {
     this.assertFileToken(req, id);
-    this.assertPermission(req, 'modify', 'Renaming and moving require modify permission');
+    this.assertPermission(
+      req,
+      "modify",
+      "Renaming and moving require modify permission",
+    );
     const result = await this.files.adminUpdate(id, dto);
-    this.maybeNotify(req, 'modify', result.filename);
+    this.maybeNotify(req, "modify", result.filename);
     return result;
   }
 
-  @Delete(':id')
+  @Delete(":id")
   @HttpCode(HttpStatus.NO_CONTENT)
-  async softDelete(@Req() req: Request, @Param('id') id: string) {
+  async softDelete(@Req() req: Request, @Param("id") id: string) {
     this.assertFileToken(req, id);
-    this.assertPermission(req, 'delete', 'Deleting requires delete permission');
+    this.assertPermission(req, "delete", "Deleting requires delete permission");
     const file = await this.files.adminGet(id);
     await this.files.adminSoftDelete(id);
-    this.maybeNotify(req, 'delete', file.filename);
+    this.maybeNotify(req, "delete", file.filename);
   }
 
   private assertFileToken(req: Request, requestedId: string): void {
     const access = req.shareAccess;
-    if (!access) throw new ForbiddenException('No share access claims');
-    if (access.resourceType !== 'file') {
-      throw new ForbiddenException('Token is not scoped to a file resource');
+    if (!access) throw new ForbiddenException("No share access claims");
+    if (access.resourceType !== "file") {
+      throw new ForbiddenException("Token is not scoped to a file resource");
     }
     if (access.resourceId !== requestedId) {
-      throw new ForbiddenException('Token resourceId does not match requested file');
+      throw new ForbiddenException(
+        "Token resourceId does not match requested file",
+      );
     }
   }
 
   private assertPermission(
     req: Request,
-    permission: keyof NonNullable<Request['shareAccess']>['permissions'],
+    permission: keyof NonNullable<Request["shareAccess"]>["permissions"],
     message: string,
   ): void {
     const access = req.shareAccess;
@@ -103,15 +113,20 @@ export class SharedFilesControllerBase {
     }
   }
 
-  private maybeNotify(req: Request, event: 'delete' | 'modify', filename: string): void {
+  private maybeNotify(
+    req: Request,
+    event: "delete" | "modify",
+    filename: string,
+  ): void {
     const a = req.shareAccess;
-    if (!a || !a.ownerUserId || !a.shareId || a.actorUserId === a.ownerUserId) return;
-    const flag = event === 'delete' ? a.notifyOnDelete : a.notifyOnModify;
+    if (!a || !a.ownerUserId || !a.shareId || a.actorUserId === a.ownerUserId)
+      return;
+    const flag = event === "delete" ? a.notifyOnDelete : a.notifyOnModify;
     if (!flag) return;
     this.batcher.schedule(
       event,
       filename,
-      a.actorUsername ?? 'Someone',
+      a.actorUsername ?? "Someone",
       null,
       a.ownerUserId,
       a.shareId,

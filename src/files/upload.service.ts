@@ -6,16 +6,19 @@ import {
   Logger,
   NotFoundException,
   PayloadTooLargeException,
-} from '@nestjs/common';
-import { randomUUID } from 'crypto';
-import type { Readable } from 'stream';
-import type { File } from '@prisma/client';
-import { PrismaService } from '../prisma/prisma.service';
-import { STORAGE_ADAPTER, type StorageAdapter } from '../storage/storage.interface';
-import { resolveContentType } from '../common/download-headers';
+} from "@nestjs/common";
+import { randomUUID } from "crypto";
+import type { Readable } from "stream";
+import type { File } from "@prisma/client";
+import { PrismaService } from "../prisma/prisma.service";
+import {
+  STORAGE_ADAPTER,
+  type StorageAdapter,
+} from "../storage/storage.interface";
+import { resolveContentType } from "../common/download-headers";
 
 export const MAX_FILE_SIZE = 100 * 1024 * 1024; // 100 MB
-const STORAGE_BACKEND = 'minio';
+const STORAGE_BACKEND = "minio";
 
 /**
  * MIME type prefixes that are blocked for security reasons.
@@ -24,33 +27,33 @@ const STORAGE_BACKEND = 'minio';
  */
 export const BLOCKED_MIME_PREFIXES = [
   // Executables and native code
-  'application/x-msdownload',
-  'application/x-executable',
-  'application/x-elf',
-  'application/x-mach-binary',
-  'application/x-dosexec',
-  'application/vnd.microsoft.portable-executable',
+  "application/x-msdownload",
+  "application/x-executable",
+  "application/x-elf",
+  "application/x-mach-binary",
+  "application/x-dosexec",
+  "application/vnd.microsoft.portable-executable",
   // Shell and scripting languages
-  'application/x-sh',
-  'application/x-shellscript',
-  'application/x-perl',
-  'application/x-python',
-  'application/x-ruby',
-  'application/x-bat',
-  'application/x-com',
-  'text/x-script',
-  'text/x-sh',
-  'text/x-shellscript',
+  "application/x-sh",
+  "application/x-shellscript",
+  "application/x-perl",
+  "application/x-python",
+  "application/x-ruby",
+  "application/x-bat",
+  "application/x-com",
+  "text/x-script",
+  "text/x-sh",
+  "text/x-shellscript",
   // Server-side scripts
-  'application/x-php',
-  'application/x-httpd-php',
-  'text/x-php',
+  "application/x-php",
+  "application/x-httpd-php",
+  "text/x-php",
   // Browser-renderable types — XSS risk if served directly
-  'text/html',
-  'image/svg+xml',
-  'application/javascript',
-  'application/x-javascript',
-  'text/javascript',
+  "text/html",
+  "image/svg+xml",
+  "application/javascript",
+  "application/x-javascript",
+  "text/javascript",
 ];
 
 export interface UploadParams {
@@ -69,7 +72,11 @@ export class UploadService {
     @Inject(STORAGE_ADAPTER) private readonly storage: StorageAdapter,
   ) {}
 
-  async upload(ownerUserId: string, params: UploadParams, stream: Readable): Promise<File> {
+  async upload(
+    ownerUserId: string,
+    params: UploadParams,
+    stream: Readable,
+  ): Promise<File> {
     // Mobile camera uploads often arrive with an empty/generic Content-Type;
     // recover a real MIME from the filename so the object is stored (and later
     // served + filtered) as the image/video it actually is.
@@ -95,7 +102,7 @@ export class UploadService {
     const onClose = () => {
       if (!stream.readableEnded) abortController.abort();
     };
-    stream.once('close', onClose);
+    stream.once("close", onClose);
 
     try {
       await this.storage.upload({
@@ -106,7 +113,7 @@ export class UploadService {
         signal: abortController.signal,
       });
     } finally {
-      stream.removeListener('close', onClose);
+      stream.removeListener("close", onClose);
     }
 
     // If the DB write fails after a successful storage upload, clean up the orphaned object.
@@ -123,34 +130,42 @@ export class UploadService {
         },
       });
     } catch (err) {
-      await this.storage.deleteObject({ objectKey }).catch((cleanupErr: unknown) => {
-        this.logger.error(
-          `Failed to clean up orphaned object ${objectKey} after DB error: ${String(cleanupErr)}`,
-        );
-      });
+      await this.storage
+        .deleteObject({ objectKey })
+        .catch((cleanupErr: unknown) => {
+          this.logger.error(
+            `Failed to clean up orphaned object ${objectKey} after DB error: ${String(cleanupErr)}`,
+          );
+        });
       throw err;
     }
   }
 
-  private async assertFolderOwnership(ownerUserId: string, folderId: string): Promise<void> {
+  private async assertFolderOwnership(
+    ownerUserId: string,
+    folderId: string,
+  ): Promise<void> {
     const folder = await this.prisma.folder.findFirst({
       where: { id: folderId, ownerUserId, deletedAt: null },
     });
-    if (!folder) throw new NotFoundException('Folder not found');
+    if (!folder) throw new NotFoundException("Folder not found");
   }
 
   private validateMimeType(contentType: string): void {
     const lower = contentType.toLowerCase();
     for (const blocked of BLOCKED_MIME_PREFIXES) {
-      if (lower === blocked || lower.startsWith(blocked + ';')) {
-        throw new BadRequestException(`Content type "${contentType}" is not allowed.`);
+      if (lower === blocked || lower.startsWith(blocked + ";")) {
+        throw new BadRequestException(
+          `Content type "${contentType}" is not allowed.`,
+        );
       }
     }
   }
 }
 
 export function assertFolderAccess(folder: unknown, ownerUserId: string): void {
-  if (!folder) throw new NotFoundException('Folder not found');
+  if (!folder) throw new NotFoundException("Folder not found");
   const f = folder as { ownerUserId: string };
-  if (f.ownerUserId !== ownerUserId) throw new ForbiddenException('Access denied');
+  if (f.ownerUserId !== ownerUserId)
+    throw new ForbiddenException("Access denied");
 }

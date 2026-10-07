@@ -4,9 +4,9 @@ import {
   ForbiddenException,
   Injectable,
   UnauthorizedException,
-} from '@nestjs/common';
-import * as jwt from 'jsonwebtoken';
-import type { Request } from 'express';
+} from "@nestjs/common";
+import * as jwt from "jsonwebtoken";
+import type { Request } from "express";
 
 export interface SharePermissions {
   read: boolean;
@@ -30,7 +30,7 @@ export interface ShareAccessClaims {
   notifyRateLimits: Record<string, number | null>;
 }
 
-declare module 'express' {
+declare module "express" {
   interface Request {
     shareAccess?: ShareAccessClaims;
   }
@@ -52,21 +52,22 @@ export class ShareAccessGuard implements CanActivate {
     // The token normally arrives in the X-Share-Access-Token header. Media
     // elements (`<video src>`) cannot set headers, so we also accept it from a
     // `shareToken` query param — used only by the inline video player.
-    const headerToken = req.headers['x-share-access-token'];
-    const queryToken = req.query?.['shareToken'];
+    const headerToken = req.headers["x-share-access-token"];
+    const queryToken = req.query?.["shareToken"];
     const token =
-      typeof headerToken === 'string' && headerToken !== ''
+      typeof headerToken === "string" && headerToken !== ""
         ? headerToken
-        : typeof queryToken === 'string'
+        : typeof queryToken === "string"
           ? queryToken
-          : '';
+          : "";
 
-    if (token === '') {
-      throw new UnauthorizedException('Missing share access token');
+    if (token === "") {
+      throw new UnauthorizedException("Missing share access token");
     }
 
-    const secret = process.env['SHARING_JWT_SECRET'];
-    if (!secret) throw new UnauthorizedException('Sharing JWT secret not configured');
+    const secret = process.env["SHARING_JWT_SECRET"];
+    if (!secret)
+      throw new UnauthorizedException("Sharing JWT secret not configured");
 
     let payload: {
       sub?: string;
@@ -84,20 +85,20 @@ export class ShareAccessGuard implements CanActivate {
     };
     try {
       payload = jwt.verify(token, secret, {
-        algorithms: ['HS256'],
-        issuer: 'nexus-sharing',
+        algorithms: ["HS256"],
+        issuer: "nexus-sharing",
         clockTolerance: 30,
       }) as typeof payload;
     } catch {
-      throw new UnauthorizedException('Invalid or expired share access token');
+      throw new UnauthorizedException("Invalid or expired share access token");
     }
 
     if (!payload.sub || !payload.resourceType || !payload.permissions) {
-      throw new UnauthorizedException('Malformed share access token');
+      throw new UnauthorizedException("Malformed share access token");
     }
 
     if (!payload.permissions.read) {
-      throw new ForbiddenException('Share does not grant read access');
+      throw new ForbiddenException("Share does not grant read access");
     }
 
     req.shareAccess = {
@@ -111,9 +112,11 @@ export class ShareAccessGuard implements CanActivate {
       notifyOnUpload: payload.notifyOnUpload ?? false,
       notifyOnDelete: payload.notifyOnDelete ?? false,
       notifyOnModify: payload.notifyOnModify ?? false,
-      notifyChannels: Array.isArray(payload.notifyChannels) ? payload.notifyChannels : [],
+      notifyChannels: Array.isArray(payload.notifyChannels)
+        ? payload.notifyChannels
+        : [],
       notifyRateLimits:
-        payload.notifyRateLimits && typeof payload.notifyRateLimits === 'object'
+        payload.notifyRateLimits && typeof payload.notifyRateLimits === "object"
           ? payload.notifyRateLimits
           : {},
     };

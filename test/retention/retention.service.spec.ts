@@ -1,34 +1,35 @@
-import { mockDeep, type DeepMockProxy } from 'jest-mock-extended';
-import type { OutboxService } from '@janikgeist/nexus-messaging';
-import type { DeletionJob } from '@prisma/client';
-import { RetentionService } from '../../src/retention/retention.service';
-import type { PrismaService } from '../../src/prisma/prisma.service';
-import type { StorageAdapter } from '../../src/storage/storage.interface';
+import { mockDeep, type DeepMockProxy } from "jest-mock-extended";
+import type { OutboxService } from "@janikgeist/nexus-messaging";
+import type { DeletionJob } from "@prisma/client";
+import { RetentionService } from "../../src/retention/retention.service";
+import type { PrismaService } from "../../src/prisma/prisma.service";
+import type { StorageAdapter } from "../../src/storage/storage.interface";
 
 function job(overrides: Partial<DeletionJob>): DeletionJob {
   return {
     id: 1,
-    resourceType: 'file',
-    resourceId: 'file-1',
-    objectKey: 'objects/file-1',
-    storageBackend: 'minio',
-    status: 'pending',
+    resourceType: "file",
+    resourceId: "file-1",
+    objectKey: "objects/file-1",
+    storageBackend: "minio",
+    status: "pending",
     attempts: 0,
     lastError: null,
-    hardDeleteAfter: new Date('2026-01-01'),
+    hardDeleteAfter: new Date("2026-01-01"),
     ...overrides,
   } as DeletionJob;
 }
 
-describe('RetentionService', () => {
+describe("RetentionService", () => {
   let prisma: DeepMockProxy<PrismaService>;
-  let storage: jest.Mocked<Pick<StorageAdapter, 'deleteObject'>>;
+  let storage: jest.Mocked<Pick<StorageAdapter, "deleteObject">>;
   let enqueueEvent: jest.Mock;
   let service: RetentionService;
 
   beforeEach(() => {
     prisma = mockDeep<PrismaService>();
-    prisma.$transaction.mockImplementation(((fn: (tx: unknown) => unknown) => fn(prisma)) as never);
+    prisma.$transaction.mockImplementation(((fn: (tx: unknown) => unknown) =>
+      fn(prisma)) as never);
     storage = { deleteObject: jest.fn().mockResolvedValue(undefined) };
     enqueueEvent = jest.fn().mockResolvedValue({});
     service = new RetentionService(
@@ -38,29 +39,33 @@ describe('RetentionService', () => {
     );
   });
 
-  it('hard-deletes a file and publishes files.file.deleted in the same transaction', async () => {
+  it("hard-deletes a file and publishes files.file.deleted in the same transaction", async () => {
     prisma.deletionJob.findMany.mockResolvedValue([job({})]);
-    prisma.file.findFirst.mockResolvedValue({ ownerUserId: 'owner-1' } as never);
+    prisma.file.findFirst.mockResolvedValue({
+      ownerUserId: "owner-1",
+    } as never);
 
     await service.runHardDeletes();
 
-    expect(storage.deleteObject).toHaveBeenCalledWith({ objectKey: 'objects/file-1' });
+    expect(storage.deleteObject).toHaveBeenCalledWith({
+      objectKey: "objects/file-1",
+    });
     expect(prisma.file.update).toHaveBeenCalledWith({
-      where: { id: 'file-1' },
+      where: { id: "file-1" },
       data: { hardDeletedAt: expect.any(Date) },
     });
     expect(enqueueEvent).toHaveBeenCalledWith(
-      'files.file.deleted',
-      { fileId: 'file-1', ownerUserId: 'owner-1' },
+      "files.file.deleted",
+      { fileId: "file-1", ownerUserId: "owner-1" },
       { tx: prisma },
     );
     expect(prisma.deletionJob.update).toHaveBeenCalledWith({
       where: { id: 1 },
-      data: { status: 'done' },
+      data: { status: "done" },
     });
   });
 
-  it('publishes nothing for a file that is no longer soft-deleted or already gone', async () => {
+  it("publishes nothing for a file that is no longer soft-deleted or already gone", async () => {
     prisma.deletionJob.findMany.mockResolvedValue([job({})]);
     prisma.file.findFirst.mockResolvedValue(null);
 
@@ -70,36 +75,44 @@ describe('RetentionService', () => {
     expect(enqueueEvent).not.toHaveBeenCalled();
     expect(prisma.deletionJob.update).toHaveBeenCalledWith({
       where: { id: 1 },
-      data: { status: 'done' },
+      data: { status: "done" },
     });
   });
 
-  it('deletes a folder and publishes files.folder.deleted', async () => {
+  it("deletes a folder and publishes files.folder.deleted", async () => {
     prisma.deletionJob.findMany.mockResolvedValue([
-      job({ resourceType: 'folder', resourceId: 'folder-1', objectKey: null }),
+      job({ resourceType: "folder", resourceId: "folder-1", objectKey: null }),
     ]);
-    prisma.folder.findFirst.mockResolvedValue({ ownerUserId: 'owner-1' } as never);
+    prisma.folder.findFirst.mockResolvedValue({
+      ownerUserId: "owner-1",
+    } as never);
 
     await service.runHardDeletes();
 
-    expect(prisma.folder.delete).toHaveBeenCalledWith({ where: { id: 'folder-1' } });
+    expect(prisma.folder.delete).toHaveBeenCalledWith({
+      where: { id: "folder-1" },
+    });
     expect(enqueueEvent).toHaveBeenCalledWith(
-      'files.folder.deleted',
-      { folderId: 'folder-1', ownerUserId: 'owner-1' },
+      "files.folder.deleted",
+      { folderId: "folder-1", ownerUserId: "owner-1" },
       { tx: prisma },
     );
   });
 
-  it('retries the job without publishing when the storage delete fails', async () => {
+  it("retries the job without publishing when the storage delete fails", async () => {
     prisma.deletionJob.findMany.mockResolvedValue([job({})]);
-    storage.deleteObject.mockRejectedValue(new Error('minio down'));
+    storage.deleteObject.mockRejectedValue(new Error("minio down"));
 
     await service.runHardDeletes();
 
     expect(enqueueEvent).not.toHaveBeenCalled();
     expect(prisma.deletionJob.update).toHaveBeenCalledWith({
       where: { id: 1 },
-      data: { attempts: { increment: 1 }, lastError: 'minio down', status: 'pending' },
+      data: {
+        attempts: { increment: 1 },
+        lastError: "minio down",
+        status: "pending",
+      },
     });
   });
 });

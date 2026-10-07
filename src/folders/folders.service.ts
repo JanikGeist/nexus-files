@@ -4,14 +4,14 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
-} from '@nestjs/common';
-import { Prisma } from '@prisma/client';
-import type { Folder } from '@prisma/client';
-import { PrismaService } from '../prisma/prisma.service';
-import type { CreateFolderDto } from './dto/create-folder.dto';
-import type { UpdateFolderDto } from './dto/update-folder.dto';
+} from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+import type { Folder } from "@prisma/client";
+import { PrismaService } from "../prisma/prisma.service";
+import type { CreateFolderDto } from "./dto/create-folder.dto";
+import type { UpdateFolderDto } from "./dto/update-folder.dto";
 
-const RETENTION_DAYS = parseInt(process.env['RETENTION_DAYS'] ?? '30', 10);
+const RETENTION_DAYS = parseInt(process.env["RETENTION_DAYS"] ?? "30", 10);
 
 export interface FolderPage {
   items: Folder[];
@@ -58,7 +58,7 @@ export class FoldersService {
       },
       take: limit + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      orderBy: { name: 'asc' },
+      orderBy: { name: "asc" },
     });
 
     const hasMore = items.length > limit;
@@ -78,7 +78,7 @@ export class FoldersService {
       where: { ownerUserId, parentId: null, deletedAt: null },
       take: limit + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      orderBy: { name: 'asc' },
+      orderBy: { name: "asc" },
     });
 
     const hasMore = items.length > limit;
@@ -89,16 +89,23 @@ export class FoldersService {
     return { items: page, nextCursor };
   }
 
-  async update(ownerUserId: string, id: string, dto: UpdateFolderDto): Promise<Folder> {
+  async update(
+    ownerUserId: string,
+    id: string,
+    dto: UpdateFolderDto,
+  ): Promise<Folder> {
     const folder = await this.getOwnedFolder(ownerUserId, id);
     const data: Prisma.FolderUncheckedUpdateInput = {};
 
-    const targetParentId = dto.parentId !== undefined ? dto.parentId : folder.parentId;
+    const targetParentId =
+      dto.parentId !== undefined ? dto.parentId : folder.parentId;
     const targetName = dto.name !== undefined ? dto.name.trim() : folder.name;
 
-    const isMoving = dto.parentId !== undefined && dto.parentId !== folder.parentId;
+    const isMoving =
+      dto.parentId !== undefined && dto.parentId !== folder.parentId;
     const isRenaming =
-      dto.name !== undefined && targetName.toLowerCase() !== folder.name.toLowerCase();
+      dto.name !== undefined &&
+      targetName.toLowerCase() !== folder.name.toLowerCase();
 
     if (isMoving) {
       const newParentId = dto.parentId as string | null;
@@ -118,7 +125,11 @@ export class FoldersService {
     return this.prisma.folder.update({ where: { id }, data });
   }
 
-  async softDelete(ownerUserId: string, id: string, recursive: boolean): Promise<void> {
+  async softDelete(
+    ownerUserId: string,
+    id: string,
+    recursive: boolean,
+  ): Promise<void> {
     const folder = await this.getOwnedFolder(ownerUserId, id);
 
     if (!recursive) {
@@ -130,12 +141,14 @@ export class FoldersService {
       });
       if (childCount > 0 || fileCount > 0) {
         throw new ConflictException(
-          'Folder is not empty. Use recursive=true to delete with contents.',
+          "Folder is not empty. Use recursive=true to delete with contents.",
         );
       }
     }
 
-    const hardDeleteAfter = new Date(Date.now() + RETENTION_DAYS * 24 * 60 * 60 * 1000);
+    const hardDeleteAfter = new Date(
+      Date.now() + RETENTION_DAYS * 24 * 60 * 60 * 1000,
+    );
     const now = new Date();
 
     if (recursive) {
@@ -144,9 +157,16 @@ export class FoldersService {
       );
     } else {
       await this.prisma.$transaction([
-        this.prisma.folder.update({ where: { id: folder.id }, data: { deletedAt: now } }),
+        this.prisma.folder.update({
+          where: { id: folder.id },
+          data: { deletedAt: now },
+        }),
         this.prisma.deletionJob.create({
-          data: { resourceType: 'folder', resourceId: folder.id, hardDeleteAfter },
+          data: {
+            resourceType: "folder",
+            resourceId: folder.id,
+            hardDeleteAfter,
+          },
         }),
       ]);
     }
@@ -160,11 +180,13 @@ export class FoldersService {
       select: { id: true },
     });
     if (found.length !== ids.length) {
-      throw new NotFoundException('One or more folders not found');
+      throw new NotFoundException("One or more folders not found");
     }
 
     const now = new Date();
-    const hardDeleteAfter = new Date(Date.now() + RETENTION_DAYS * 24 * 60 * 60 * 1000);
+    const hardDeleteAfter = new Date(
+      Date.now() + RETENTION_DAYS * 24 * 60 * 60 * 1000,
+    );
 
     await this.prisma.$transaction(async (tx) => {
       for (const id of ids) {
@@ -173,13 +195,17 @@ export class FoldersService {
     });
   }
 
-  async bulkMove(ownerUserId: string, ids: string[], parentId: string | null): Promise<void> {
+  async bulkMove(
+    ownerUserId: string,
+    ids: string[],
+    parentId: string | null,
+  ): Promise<void> {
     const found = await this.prisma.folder.findMany({
       where: { id: { in: ids }, ownerUserId, deletedAt: null },
       select: { id: true },
     });
     if (found.length !== ids.length) {
-      throw new NotFoundException('One or more folders not found');
+      throw new NotFoundException("One or more folders not found");
     }
 
     if (parentId !== null) {
@@ -198,8 +224,10 @@ export class FoldersService {
   // --- Admin operations (cross-user, no ownership check) ---
 
   async adminGet(id: string): Promise<Folder> {
-    const folder = await this.prisma.folder.findFirst({ where: { id, deletedAt: null } });
-    if (!folder) throw new NotFoundException('Folder not found');
+    const folder = await this.prisma.folder.findFirst({
+      where: { id, deletedAt: null },
+    });
+    if (!folder) throw new NotFoundException("Folder not found");
     return folder;
   }
 
@@ -211,10 +239,11 @@ export class FoldersService {
     if (folderId === ancestorId) return true;
     let currentId: string | null = folderId;
     for (let depth = 0; depth < 20; depth++) {
-      const row: { parentId: string | null } | null = await this.prisma.folder.findFirst({
-        where: { id: currentId!, deletedAt: null },
-        select: { parentId: true },
-      });
+      const row: { parentId: string | null } | null =
+        await this.prisma.folder.findFirst({
+          where: { id: currentId!, deletedAt: null },
+          select: { parentId: true },
+        });
       if (!row) return false;
       if (row.parentId === ancestorId) return true;
       if (row.parentId === null) return false;
@@ -232,7 +261,7 @@ export class FoldersService {
       where: { ownerUserId, parentId: null, deletedAt: null },
       take: limit + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      orderBy: { name: 'asc' },
+      orderBy: { name: "asc" },
     });
 
     const hasMore = items.length > limit;
@@ -254,7 +283,7 @@ export class FoldersService {
       where: { parentId, deletedAt: null },
       take: limit + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      orderBy: { name: 'asc' },
+      orderBy: { name: "asc" },
     });
 
     const hasMore = items.length > limit;
@@ -265,16 +294,23 @@ export class FoldersService {
     return { items: page, nextCursor };
   }
 
-  async adminCreate(ownerUserId: string, dto: CreateFolderDto): Promise<Folder> {
+  async adminCreate(
+    ownerUserId: string,
+    dto: CreateFolderDto,
+  ): Promise<Folder> {
     if (dto.parentId) {
       const parent = await this.prisma.folder.findFirst({
         where: { id: dto.parentId, ownerUserId, deletedAt: null },
       });
-      if (!parent) throw new NotFoundException('Parent folder not found');
+      if (!parent) throw new NotFoundException("Parent folder not found");
     }
     await this.assertNameAvailable(ownerUserId, dto.parentId ?? null, dto.name);
     return this.prisma.folder.create({
-      data: { ownerUserId, parentId: dto.parentId ?? null, name: dto.name.trim() },
+      data: {
+        ownerUserId,
+        parentId: dto.parentId ?? null,
+        name: dto.name.trim(),
+      },
     });
   }
 
@@ -282,12 +318,15 @@ export class FoldersService {
     const folder = await this.adminGet(id);
     const data: Prisma.FolderUncheckedUpdateInput = {};
 
-    const targetParentId = dto.parentId !== undefined ? dto.parentId : folder.parentId;
+    const targetParentId =
+      dto.parentId !== undefined ? dto.parentId : folder.parentId;
     const targetName = dto.name !== undefined ? dto.name.trim() : folder.name;
 
-    const isMoving = dto.parentId !== undefined && dto.parentId !== folder.parentId;
+    const isMoving =
+      dto.parentId !== undefined && dto.parentId !== folder.parentId;
     const isRenaming =
-      dto.name !== undefined && targetName.toLowerCase() !== folder.name.toLowerCase();
+      dto.name !== undefined &&
+      targetName.toLowerCase() !== folder.name.toLowerCase();
 
     if (isMoving) {
       const newParentId = dto.parentId as string | null;
@@ -299,7 +338,11 @@ export class FoldersService {
     }
 
     if (isMoving || isRenaming) {
-      await this.assertNameAvailable(folder.ownerUserId, targetParentId, targetName);
+      await this.assertNameAvailable(
+        folder.ownerUserId,
+        targetParentId,
+        targetName,
+      );
     }
 
     if (dto.name !== undefined) data.name = targetName;
@@ -319,12 +362,14 @@ export class FoldersService {
       });
       if (childCount > 0 || fileCount > 0) {
         throw new ConflictException(
-          'Folder is not empty. Use recursive=true to delete with contents.',
+          "Folder is not empty. Use recursive=true to delete with contents.",
         );
       }
     }
 
-    const hardDeleteAfter = new Date(Date.now() + RETENTION_DAYS * 24 * 60 * 60 * 1000);
+    const hardDeleteAfter = new Date(
+      Date.now() + RETENTION_DAYS * 24 * 60 * 60 * 1000,
+    );
     const now = new Date();
 
     if (recursive) {
@@ -333,9 +378,16 @@ export class FoldersService {
       );
     } else {
       await this.prisma.$transaction([
-        this.prisma.folder.update({ where: { id: folder.id }, data: { deletedAt: now } }),
+        this.prisma.folder.update({
+          where: { id: folder.id },
+          data: { deletedAt: now },
+        }),
         this.prisma.deletionJob.create({
-          data: { resourceType: 'folder', resourceId: folder.id, hardDeleteAfter },
+          data: {
+            resourceType: "folder",
+            resourceId: folder.id,
+            hardDeleteAfter,
+          },
         }),
       ]);
     }
@@ -343,12 +395,16 @@ export class FoldersService {
 
   // --- Internal helpers ---
 
-  private async getOwnedFolder(ownerUserId: string, id: string): Promise<Folder> {
+  private async getOwnedFolder(
+    ownerUserId: string,
+    id: string,
+  ): Promise<Folder> {
     const folder = await this.prisma.folder.findFirst({
       where: { id, deletedAt: null },
     });
-    if (!folder) throw new NotFoundException('Folder not found');
-    if (folder.ownerUserId !== ownerUserId) throw new ForbiddenException('Access denied');
+    if (!folder) throw new NotFoundException("Folder not found");
+    if (folder.ownerUserId !== ownerUserId)
+      throw new ForbiddenException("Access denied");
     return folder;
   }
 
@@ -368,7 +424,9 @@ export class FoldersService {
       },
     });
     if (existing) {
-      throw new ConflictException(`A folder named "${name}" already exists in this location.`);
+      throw new ConflictException(
+        `A folder named "${name}" already exists in this location.`,
+      );
     }
   }
 
@@ -411,7 +469,7 @@ export class FoldersService {
       });
       await tx.deletionJob.createMany({
         data: files.map((f) => ({
-          resourceType: 'file',
+          resourceType: "file",
           resourceId: f.id,
           objectKey: f.objectKey,
           storageBackend: f.storageBackend,
@@ -427,7 +485,7 @@ export class FoldersService {
 
     await tx.deletionJob.createMany({
       data: allFolderIds.map((id) => ({
-        resourceType: 'folder',
+        resourceType: "folder",
         resourceId: id,
         hardDeleteAfter,
       })),
@@ -440,7 +498,7 @@ export class FoldersService {
    */
   async assertNoCycle(folderId: string, newParentId: string): Promise<void> {
     if (folderId === newParentId) {
-      throw new BadRequestException('A folder cannot be its own parent.');
+      throw new BadRequestException("A folder cannot be its own parent.");
     }
 
     let current: string | null = newParentId;
@@ -449,14 +507,17 @@ export class FoldersService {
     while (current !== null) {
       if (visited.has(current)) break;
       if (current === folderId) {
-        throw new BadRequestException('Moving this folder would create a cycle.');
+        throw new BadRequestException(
+          "Moving this folder would create a cycle.",
+        );
       }
       visited.add(current);
 
-      const row: { parentId: string | null } | null = await this.prisma.folder.findFirst({
-        where: { id: current, deletedAt: null },
-        select: { parentId: true },
-      });
+      const row: { parentId: string | null } | null =
+        await this.prisma.folder.findFirst({
+          where: { id: current, deletedAt: null },
+          select: { parentId: true },
+        });
       current = row?.parentId ?? null;
     }
   }

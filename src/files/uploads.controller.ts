@@ -6,12 +6,16 @@ import {
   Query,
   Req,
   UseGuards,
-} from '@nestjs/common';
-import { CurrentIdentity, ForwardedIdentityGuard, type Identity } from '@janikgeist/nexus-authz';
-import type { Request } from 'express';
-import { UploadService } from './upload.service';
+} from "@nestjs/common";
+import {
+  CurrentIdentity,
+  ForwardedIdentityGuard,
+  type Identity,
+} from "@janikgeist/nexus-authz";
+import type { Request } from "express";
+import { UploadService } from "./upload.service";
 
-@Controller('uploads')
+@Controller("uploads")
 @UseGuards(ForwardedIdentityGuard)
 export class UploadsController {
   constructor(private readonly uploads: UploadService) {}
@@ -19,10 +23,10 @@ export class UploadsController {
   @Post()
   upload(
     @CurrentIdentity() identity: Identity,
-    @Query('filename') filename: string,
-    @Query('folderId') folderId: string | undefined,
-    @Headers('content-type') contentType: string,
-    @Headers('content-length') contentLengthHeader: string,
+    @Query("filename") filename: string,
+    @Query("folderId") folderId: string | undefined,
+    @Headers("content-type") contentType: string,
+    @Headers("content-length") contentLengthHeader: string,
     @Req() req: Request,
   ) {
     if (!filename || filename.trim().length === 0) {
@@ -31,7 +35,9 @@ export class UploadsController {
 
     const sizeBytes = parseInt(contentLengthHeader, 10);
     if (!contentLengthHeader || isNaN(sizeBytes) || sizeBytes <= 0) {
-      throw new BadRequestException('Header "Content-Length" must be a positive integer.');
+      throw new BadRequestException(
+        'Header "Content-Length" must be a positive integer.',
+      );
     }
 
     if (!contentType) {
@@ -39,7 +45,7 @@ export class UploadsController {
     }
 
     // Strip any charset/boundary suffix for MIME validation (e.g. "text/plain; charset=utf-8")
-    const mimeType = (contentType.split(';')[0] ?? contentType).trim();
+    const mimeType = (contentType.split(";")[0] ?? contentType).trim();
 
     return this.uploads.upload(
       identity.userId,

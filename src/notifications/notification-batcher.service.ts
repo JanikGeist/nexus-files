@@ -1,7 +1,7 @@
-import { Injectable } from '@nestjs/common';
-import { NotificationClientService } from './notification-client.service';
+import { Injectable } from "@nestjs/common";
+import { NotificationClientService } from "./notification-client.service";
 
-type EventType = 'upload' | 'delete' | 'modify';
+type EventType = "upload" | "delete" | "modify";
 
 interface BatchEntry {
   count: number;
@@ -33,13 +33,16 @@ export class NotificationBatcherService {
     channels: string[],
     notifyRateLimits: Record<string, number | null>,
   ): void {
-    const key = `${ownerUserId}:${shareId ?? ''}:${event}`;
+    const key = `${ownerUserId}:${shareId ?? ""}:${event}`;
     const existing = this.batches.get(key);
 
     if (existing) {
       clearTimeout(existing.timer);
       existing.count++;
-      existing.timer = setTimeout(() => this.flush(key, event), BATCH_WINDOW_MS);
+      existing.timer = setTimeout(
+        () => this.flush(key, event),
+        BATCH_WINDOW_MS,
+      );
     } else {
       this.batches.set(key, {
         count: 1,
@@ -75,8 +78,8 @@ export class NotificationBatcherService {
     let title: string;
     let body: string;
 
-    if (event === 'upload') {
-      title = many ? `${count} files uploaded` : 'File uploaded';
+    if (event === "upload") {
+      title = many ? `${count} files uploaded` : "File uploaded";
       body = many
         ? contextName
           ? `${actor} uploaded ${count} files to your shared folder "${contextName}".`
@@ -84,8 +87,8 @@ export class NotificationBatcherService {
         : contextName
           ? `${actor} uploaded "${firstName}" to your shared folder "${contextName}".`
           : `${actor} uploaded "${firstName}".`;
-    } else if (event === 'delete') {
-      title = many ? `${count} items deleted` : 'Item deleted';
+    } else if (event === "delete") {
+      title = many ? `${count} items deleted` : "Item deleted";
       body = many
         ? contextName
           ? `${actor} deleted ${count} items from your shared folder "${contextName}".`
@@ -94,7 +97,9 @@ export class NotificationBatcherService {
           ? `${actor} deleted "${firstName}" from your shared folder "${contextName}".`
           : `${actor} deleted "${firstName}".`;
     } else {
-      title = many ? `${count} items renamed or moved` : 'Item renamed or moved';
+      title = many
+        ? `${count} items renamed or moved`
+        : "Item renamed or moved";
       body = many
         ? contextName
           ? `${actor} renamed or moved ${count} items in your shared folder "${contextName}".`

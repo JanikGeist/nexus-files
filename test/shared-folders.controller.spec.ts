@@ -1,18 +1,18 @@
-import { ForbiddenException } from '@nestjs/common';
-import type { Request } from 'express';
-import type { ShareAccessClaims } from '../src/authz/share-access.guard';
-import { SharedFoldersController } from '../src/folders/shared-folders.controller';
-import type { FoldersService } from '../src/folders/folders.service';
-import type { FilesService } from '../src/files/files.service';
-import type { NotificationBatcherService } from '../src/notifications/notification-batcher.service';
-import type { Folder, File } from '@prisma/client';
+import { ForbiddenException } from "@nestjs/common";
+import type { Request } from "express";
+import type { ShareAccessClaims } from "../src/authz/share-access.guard";
+import { SharedFoldersController } from "../src/folders/shared-folders.controller";
+import type { FoldersService } from "../src/folders/folders.service";
+import type { FilesService } from "../src/files/files.service";
+import type { NotificationBatcherService } from "../src/notifications/notification-batcher.service";
+import type { Folder, File } from "@prisma/client";
 
 function makeFolder(overrides: Partial<Folder> = {}): Folder {
   return {
-    id: 'folder-uuid-1',
-    ownerUserId: 'owner-1',
+    id: "folder-uuid-1",
+    ownerUserId: "owner-1",
     parentId: null,
-    name: 'Shared Folder',
+    name: "Shared Folder",
     pathCache: null,
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -23,15 +23,15 @@ function makeFolder(overrides: Partial<Folder> = {}): Folder {
 
 function makeFile(overrides: Partial<File> = {}): File {
   return {
-    id: 'file-uuid-1',
-    ownerUserId: 'owner-1',
-    folderId: 'folder-uuid-1',
-    filename: 'test.pdf',
+    id: "file-uuid-1",
+    ownerUserId: "owner-1",
+    folderId: "folder-uuid-1",
+    filename: "test.pdf",
     sizeBytes: BigInt(1024),
-    contentType: 'application/pdf',
+    contentType: "application/pdf",
     checksumSha256: null,
-    storageBackend: 'minio',
-    objectKey: 'owner-1/some-uuid',
+    storageBackend: "minio",
+    objectKey: "owner-1/some-uuid",
     createdAt: new Date(),
     updatedAt: new Date(),
     deletedAt: null,
@@ -44,10 +44,12 @@ function makeRequest(shareAccess: ShareAccessClaims): Request {
   return { shareAccess, headers: {} } as unknown as Request;
 }
 
-function makeClaims(overrides: Partial<ShareAccessClaims> = {}): ShareAccessClaims {
+function makeClaims(
+  overrides: Partial<ShareAccessClaims> = {},
+): ShareAccessClaims {
   return {
-    resourceId: 'folder-uuid-1',
-    resourceType: 'folder',
+    resourceId: "folder-uuid-1",
+    resourceType: "folder",
     permissions: { read: true, write: false, delete: false, modify: false },
     actorUserId: null,
     actorUsername: null,
@@ -62,7 +64,7 @@ function makeClaims(overrides: Partial<ShareAccessClaims> = {}): ShareAccessClai
   };
 }
 
-describe('SharedFoldersController', () => {
+describe("SharedFoldersController", () => {
   let controller: SharedFoldersController;
   let foldersService: jest.Mocked<FoldersService>;
   let filesService: jest.Mocked<FilesService>;
@@ -84,121 +86,171 @@ describe('SharedFoldersController', () => {
     } as unknown as jest.Mocked<FilesService>;
 
     const uploadsService = { upload: jest.fn() } as unknown as jest.Mocked<
-      import('../src/files/upload.service').UploadService
+      import("../src/files/upload.service").UploadService
     >;
-    batcher = { notify: jest.fn() } as unknown as jest.Mocked<NotificationBatcherService>;
-    controller = new SharedFoldersController(foldersService, filesService, uploadsService, batcher);
+    batcher = {
+      notify: jest.fn(),
+    } as unknown as jest.Mocked<NotificationBatcherService>;
+    controller = new SharedFoldersController(
+      foldersService,
+      filesService,
+      uploadsService,
+      batcher,
+    );
   });
 
   // --- get ---
 
-  describe('get', () => {
-    it('returns folder when token resourceId matches exactly', async () => {
+  describe("get", () => {
+    it("returns folder when token resourceId matches exactly", async () => {
       const folder = makeFolder();
       foldersService.adminGet.mockResolvedValue(folder);
 
       const req = makeRequest(makeClaims());
-      const result = await controller.get(req, 'folder-uuid-1');
+      const result = await controller.get(req, "folder-uuid-1");
       expect(result).toEqual(folder);
     });
 
-    it('throws ForbiddenException when token resourceId does not match and is not a descendant', async () => {
+    it("throws ForbiddenException when token resourceId does not match and is not a descendant", async () => {
       foldersService.isDescendantOf.mockResolvedValue(false);
-      const req = makeRequest(makeClaims({ resourceId: 'other-folder' }));
-      await expect(controller.get(req, 'folder-uuid-1')).rejects.toThrow(ForbiddenException);
+      const req = makeRequest(makeClaims({ resourceId: "other-folder" }));
+      await expect(controller.get(req, "folder-uuid-1")).rejects.toThrow(
+        ForbiddenException,
+      );
     });
 
-    it('allows access when requested folder is a descendant of token root', async () => {
-      const subfolder = makeFolder({ id: 'sub-folder-1', parentId: 'folder-uuid-1' });
+    it("allows access when requested folder is a descendant of token root", async () => {
+      const subfolder = makeFolder({
+        id: "sub-folder-1",
+        parentId: "folder-uuid-1",
+      });
       foldersService.isDescendantOf.mockResolvedValue(true);
       foldersService.adminGet.mockResolvedValue(subfolder);
 
       const req = makeRequest(makeClaims());
-      const result = await controller.get(req, 'sub-folder-1');
+      const result = await controller.get(req, "sub-folder-1");
       expect(result).toEqual(subfolder);
-      expect(foldersService.isDescendantOf).toHaveBeenCalledWith('sub-folder-1', 'folder-uuid-1');
+      expect(foldersService.isDescendantOf).toHaveBeenCalledWith(
+        "sub-folder-1",
+        "folder-uuid-1",
+      );
     });
 
-    it('throws ForbiddenException when token resourceType is file, not folder', async () => {
-      const req = makeRequest(makeClaims({ resourceType: 'file' }));
-      await expect(controller.get(req, 'folder-uuid-1')).rejects.toThrow(ForbiddenException);
+    it("throws ForbiddenException when token resourceType is file, not folder", async () => {
+      const req = makeRequest(makeClaims({ resourceType: "file" }));
+      await expect(controller.get(req, "folder-uuid-1")).rejects.toThrow(
+        ForbiddenException,
+      );
     });
   });
 
   // --- listChildren ---
 
-  describe('listChildren', () => {
-    it('returns children when token matches and has read permission', async () => {
-      foldersService.adminListChildren.mockResolvedValue({ items: [], nextCursor: null });
+  describe("listChildren", () => {
+    it("returns children when token matches and has read permission", async () => {
+      foldersService.adminListChildren.mockResolvedValue({
+        items: [],
+        nextCursor: null,
+      });
 
       const req = makeRequest(makeClaims());
-      const result = await controller.listChildren(req, 'folder-uuid-1', {});
-      expect(foldersService.adminListChildren).toHaveBeenCalledWith('folder-uuid-1', undefined, 50);
+      const result = await controller.listChildren(req, "folder-uuid-1", {});
+      expect(foldersService.adminListChildren).toHaveBeenCalledWith(
+        "folder-uuid-1",
+        undefined,
+        50,
+      );
       expect(result).toEqual({ items: [], nextCursor: null });
     });
 
-    it('throws ForbiddenException when resourceId does not match and is not a descendant', async () => {
+    it("throws ForbiddenException when resourceId does not match and is not a descendant", async () => {
       foldersService.isDescendantOf.mockResolvedValue(false);
-      const req = makeRequest(makeClaims({ resourceId: 'other-folder' }));
-      await expect(controller.listChildren(req, 'folder-uuid-1', {})).rejects.toThrow(
-        ForbiddenException,
-      );
+      const req = makeRequest(makeClaims({ resourceId: "other-folder" }));
+      await expect(
+        controller.listChildren(req, "folder-uuid-1", {}),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 
   // --- update ---
 
-  describe('update', () => {
-    it('updates folder when token has modify permission', async () => {
-      const folder = makeFolder({ name: 'Renamed' });
+  describe("update", () => {
+    it("updates folder when token has modify permission", async () => {
+      const folder = makeFolder({ name: "Renamed" });
       foldersService.adminUpdate.mockResolvedValue(folder);
 
       const req = makeRequest(
-        makeClaims({ permissions: { read: true, write: false, delete: false, modify: true } }),
+        makeClaims({
+          permissions: {
+            read: true,
+            write: false,
+            delete: false,
+            modify: true,
+          },
+        }),
       );
-      const result = await controller.update(req, 'folder-uuid-1', { name: 'Renamed' });
+      const result = await controller.update(req, "folder-uuid-1", {
+        name: "Renamed",
+      });
       expect(result).toEqual(folder);
     });
 
-    it('throws ForbiddenException when token lacks modify permission', async () => {
+    it("throws ForbiddenException when token lacks modify permission", async () => {
       const req = makeRequest(makeClaims()); // default modify: false
-      await expect(controller.update(req, 'folder-uuid-1', { name: 'Renamed' })).rejects.toThrow(
-        ForbiddenException,
-      );
+      await expect(
+        controller.update(req, "folder-uuid-1", { name: "Renamed" }),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 
   // --- softDelete ---
 
-  describe('softDelete', () => {
-    it('deletes folder when token has delete permission', async () => {
+  describe("softDelete", () => {
+    it("deletes folder when token has delete permission", async () => {
       foldersService.adminGet.mockResolvedValue(makeFolder());
       foldersService.adminSoftDelete.mockResolvedValue(undefined);
 
       const req = makeRequest(
-        makeClaims({ permissions: { read: true, write: false, delete: true, modify: false } }),
+        makeClaims({
+          permissions: {
+            read: true,
+            write: false,
+            delete: true,
+            modify: false,
+          },
+        }),
       );
-      await expect(controller.softDelete(req, 'folder-uuid-1')).resolves.toBeUndefined();
-      expect(foldersService.adminSoftDelete).toHaveBeenCalledWith('folder-uuid-1', false);
+      await expect(
+        controller.softDelete(req, "folder-uuid-1"),
+      ).resolves.toBeUndefined();
+      expect(foldersService.adminSoftDelete).toHaveBeenCalledWith(
+        "folder-uuid-1",
+        false,
+      );
     });
 
-    it('throws ForbiddenException when token lacks delete permission', async () => {
+    it("throws ForbiddenException when token lacks delete permission", async () => {
       const req = makeRequest(makeClaims()); // default delete: false
-      await expect(controller.softDelete(req, 'folder-uuid-1')).rejects.toThrow(ForbiddenException);
+      await expect(controller.softDelete(req, "folder-uuid-1")).rejects.toThrow(
+        ForbiddenException,
+      );
     });
   });
 
   // --- listFiles ---
 
-  describe('listFiles', () => {
-    it('returns files when token matches folder', async () => {
+  describe("listFiles", () => {
+    it("returns files when token matches folder", async () => {
       const file = makeFile();
-      filesService.adminListByFolderId.mockResolvedValue({ items: [file], nextCursor: null });
+      filesService.adminListByFolderId.mockResolvedValue({
+        items: [file],
+        nextCursor: null,
+      });
 
       const req = makeRequest(makeClaims());
-      const result = await controller.listFiles(req, 'folder-uuid-1');
+      const result = await controller.listFiles(req, "folder-uuid-1");
       expect(filesService.adminListByFolderId).toHaveBeenCalledWith(
-        'folder-uuid-1',
+        "folder-uuid-1",
         undefined,
         50,
         undefined,
@@ -206,34 +258,40 @@ describe('SharedFoldersController', () => {
       expect(result).toEqual({ items: [file], nextCursor: null });
     });
 
-    it('throws ForbiddenException when folder is not in shared tree', async () => {
+    it("throws ForbiddenException when folder is not in shared tree", async () => {
       foldersService.isDescendantOf.mockResolvedValue(false);
-      const req = makeRequest(makeClaims({ resourceId: 'other-folder' }));
-      await expect(controller.listFiles(req, 'folder-uuid-1')).rejects.toThrow(ForbiddenException);
+      const req = makeRequest(makeClaims({ resourceId: "other-folder" }));
+      await expect(controller.listFiles(req, "folder-uuid-1")).rejects.toThrow(
+        ForbiddenException,
+      );
     });
   });
 
   // --- getFile ---
 
-  describe('getFile', () => {
-    it('returns file metadata when file is in the shared folder', async () => {
-      const file = makeFile({ folderId: 'folder-uuid-1' });
+  describe("getFile", () => {
+    it("returns file metadata when file is in the shared folder", async () => {
+      const file = makeFile({ folderId: "folder-uuid-1" });
       filesService.adminGet.mockResolvedValue(file);
 
       const req = makeRequest(makeClaims());
-      const result = await controller.getFile(req, 'folder-uuid-1', 'file-uuid-1');
+      const result = await controller.getFile(
+        req,
+        "folder-uuid-1",
+        "file-uuid-1",
+      );
       expect(result).toEqual(file);
     });
 
-    it('throws ForbiddenException when file is in a different folder', async () => {
-      const file = makeFile({ folderId: 'some-other-folder' });
+    it("throws ForbiddenException when file is in a different folder", async () => {
+      const file = makeFile({ folderId: "some-other-folder" });
       filesService.adminGet.mockResolvedValue(file);
       foldersService.isDescendantOf.mockResolvedValue(false);
 
       const req = makeRequest(makeClaims());
-      await expect(controller.getFile(req, 'folder-uuid-1', 'file-uuid-1')).rejects.toThrow(
-        ForbiddenException,
-      );
+      await expect(
+        controller.getFile(req, "folder-uuid-1", "file-uuid-1"),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 });

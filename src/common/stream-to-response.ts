@@ -1,5 +1,5 @@
-import type { Response } from 'express';
-import type { Readable } from 'stream';
+import type { Response } from "express";
+import type { Readable } from "stream";
 
 /**
  * Pipe a storage stream to the HTTP response, guaranteeing the upstream stream
@@ -15,13 +15,13 @@ import type { Readable } from 'stream';
 export function streamToResponse(stream: Readable, res: Response): void {
   // Client went away (aborted/closed) before the stream finished — release the
   // upstream socket immediately instead of waiting for a TCP timeout.
-  res.on('close', () => {
+  res.on("close", () => {
     if (!stream.destroyed) stream.destroy();
   });
 
   // Upstream error mid-stream: abort the response so the client sees a failed
   // request rather than a connection that hangs until it times out.
-  stream.on('error', () => {
+  stream.on("error", () => {
     res.destroy();
   });
 
