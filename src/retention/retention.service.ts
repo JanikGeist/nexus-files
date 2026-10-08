@@ -6,6 +6,7 @@ import {
   STORAGE_ADAPTER,
   type StorageAdapter,
 } from "../storage/storage.interface";
+import { ResourceOwnerClientService } from "../sharing/resource-owner-client.service";
 
 const BATCH_SIZE = 50;
 
@@ -32,6 +33,7 @@ export class RetentionService {
     private readonly prisma: PrismaService,
     @Inject(STORAGE_ADAPTER) private readonly storage: StorageAdapter,
     private readonly outbox: OutboxService,
+    private readonly resourceOwners: ResourceOwnerClientService,
   ) {}
 
   /**
@@ -106,35 +108,44 @@ export class RetentionService {
 
     // The event is written with the hard delete, so services holding a
     // reference (shares, attachments) hear about it exactly when it happens.
-    await this.prisma.$transaction(async (tx) => {
+    const deleted = await this.prisma.$transaction(async (tx) => {
       const file = await tx.file.findFirst({
         where: { id: fileId, deletedAt: { not: null }, hardDeletedAt: null },
         select: { ownerUserId: true },
       });
-      if (!file) return;
+      if (!file) return false;
       await tx.file.update({
         where: { id: fileId },
         data: { hardDeletedAt: new Date() },
       });
       const data: FileDeletedData = { fileId, ownerUserId: file.ownerUserId };
       await this.outbox.enqueueEvent(FILE_DELETED, data, { tx });
+      return true;
     });
+
+    // The bytes are gone, so the ownership record should be too — otherwise
+    // nexus-sharing keeps vouching for a resource that no longer exists. A file
+    // restored in the meantime keeps its record, or it couldn't be shared again.
+    if (deleted) await this.resourceOwners.unregister("file", fileId);
   }
 
   private async processFolderDeletion(folderId: string): Promise<void> {
     // Only delete if still soft-deleted (guard against accidental re-use of IDs)
-    await this.prisma.$transaction(async (tx) => {
+    const deleted = await this.prisma.$transaction(async (tx) => {
       const folder = await tx.folder.findFirst({
         where: { id: folderId, deletedAt: { not: null } },
         select: { ownerUserId: true },
       });
-      if (!folder) return;
+      if (!folder) return false;
       await tx.folder.delete({ where: { id: folderId } });
       const data: FolderDeletedData = {
         folderId,
         ownerUserId: folder.ownerUserId,
       };
       await this.outbox.enqueueEvent(FOLDER_DELETED, data, { tx });
+      return true;
     });
+
+    if (deleted) await this.resourceOwners.unregister("folder", folderId);
   }
 }

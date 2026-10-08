@@ -9,6 +9,7 @@ import { mockDeep } from "jest-mock-extended";
 import { FoldersService } from "../src/folders/folders.service";
 import type { PrismaService } from "../src/prisma/prisma.service";
 import type { Folder } from "@prisma/client";
+import type { ResourceOwnerClientService } from "../src/sharing/resource-owner-client.service";
 
 function makeFolder(overrides: Partial<Folder> = {}): Folder {
   return {
@@ -27,10 +28,45 @@ function makeFolder(overrides: Partial<Folder> = {}): Folder {
 describe("FoldersService", () => {
   let service: FoldersService;
   let prisma: DeepMockProxy<PrismaService>;
+  let resourceOwners: DeepMockProxy<ResourceOwnerClientService>;
 
   beforeEach(() => {
     prisma = mockDeep<PrismaService>();
-    service = new FoldersService(prisma as unknown as PrismaService);
+    resourceOwners = mockDeep<ResourceOwnerClientService>();
+    service = new FoldersService(
+      prisma as unknown as PrismaService,
+      resourceOwners as unknown as ResourceOwnerClientService,
+    );
+  });
+
+  describe("owner of record", () => {
+    it("registers a created folder with nexus-sharing", async () => {
+      prisma.folder.findFirst.mockResolvedValue(null);
+      prisma.folder.create.mockResolvedValue(makeFolder({ id: "folder-9" }));
+
+      await service.create("user-1", { name: "New" });
+
+      expect(resourceOwners.register).toHaveBeenCalledWith(
+        "folder",
+        "folder-9",
+        "user-1",
+      );
+    });
+
+    it("registers a folder an admin creates for a user under that user", async () => {
+      prisma.folder.findFirst.mockResolvedValue(null);
+      prisma.folder.create.mockResolvedValue(
+        makeFolder({ id: "folder-9", ownerUserId: "user-2" }),
+      );
+
+      await service.adminCreate("user-2", { name: "New" });
+
+      expect(resourceOwners.register).toHaveBeenCalledWith(
+        "folder",
+        "folder-9",
+        "user-2",
+      );
+    });
   });
 
   describe("get", () => {

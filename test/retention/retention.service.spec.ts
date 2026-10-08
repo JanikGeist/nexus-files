@@ -1,6 +1,7 @@
 import { mockDeep, type DeepMockProxy } from "jest-mock-extended";
 import type { OutboxService } from "@janikgeist/nexus-messaging";
 import type { DeletionJob } from "@prisma/client";
+import { ResourceOwnerClientService } from "../../src/sharing/resource-owner-client.service";
 import { RetentionService } from "../../src/retention/retention.service";
 import type { PrismaService } from "../../src/prisma/prisma.service";
 import type { StorageAdapter } from "../../src/storage/storage.interface";
@@ -24,6 +25,7 @@ describe("RetentionService", () => {
   let prisma: DeepMockProxy<PrismaService>;
   let storage: jest.Mocked<Pick<StorageAdapter, "deleteObject">>;
   let enqueueEvent: jest.Mock;
+  let resourceOwners: { unregister: jest.Mock };
   let service: RetentionService;
 
   beforeEach(() => {
@@ -32,10 +34,12 @@ describe("RetentionService", () => {
       fn(prisma)) as never);
     storage = { deleteObject: jest.fn().mockResolvedValue(undefined) };
     enqueueEvent = jest.fn().mockResolvedValue({});
+    resourceOwners = { unregister: jest.fn().mockResolvedValue(undefined) };
     service = new RetentionService(
       prisma as unknown as PrismaService,
       storage as unknown as StorageAdapter,
       { enqueueEvent } as unknown as OutboxService,
+      resourceOwners as unknown as ResourceOwnerClientService,
     );
   });
 
@@ -63,6 +67,16 @@ describe("RetentionService", () => {
       where: { id: 1 },
       data: { status: "done" },
     });
+    expect(resourceOwners.unregister).toHaveBeenCalledWith("file", "file-1");
+  });
+
+  it("keeps the owner record of a file restored before its hard delete ran", async () => {
+    prisma.deletionJob.findMany.mockResolvedValue([job({})]);
+    prisma.file.findFirst.mockResolvedValue(null);
+
+    await service.runHardDeletes();
+
+    expect(resourceOwners.unregister).not.toHaveBeenCalled();
   });
 
   it("publishes nothing for a file that is no longer soft-deleted or already gone", async () => {
@@ -96,6 +110,10 @@ describe("RetentionService", () => {
       "files.folder.deleted",
       { folderId: "folder-1", ownerUserId: "owner-1" },
       { tx: prisma },
+    );
+    expect(resourceOwners.unregister).toHaveBeenCalledWith(
+      "folder",
+      "folder-1",
     );
   });
 
