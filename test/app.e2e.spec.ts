@@ -6,6 +6,7 @@ import { AppModule } from "../src/app.module";
 import { configureApp } from "../src/app.setup";
 import { PrismaService } from "../src/prisma/prisma.service";
 import { STORAGE_ADAPTER } from "../src/storage/storage.interface";
+import { Readable } from "stream";
 
 const IDENTITY = {
   "x-auth-request-user": "11111111-1111-4111-8111-111111111111",
@@ -76,5 +77,88 @@ describe("HTTP pipeline (e2e)", () => {
       .expect(404)
       .expect("Content-Type", /^application\/problem\+json/);
     expect(res.body).toMatchObject({ status: 404, title: "Not Found" });
+  });
+});
+
+describe("GET /folders/:id/download (e2e)", () => {
+  let app: INestApplication;
+  const prisma = mockDeep<PrismaService>();
+  const FOLDER = "22222222-2222-4222-8222-222222222222";
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(PrismaService)
+      .useValue(prisma)
+      .overrideProvider(STORAGE_ADAPTER)
+      .useValue({
+        download: () =>
+          Promise.resolve({ stream: Readable.from(Buffer.from("hello")) }),
+      })
+      .compile();
+
+    app = moduleRef.createNestApplication({ bodyParser: false });
+    configureApp(app);
+    await app.init();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it("streams the owner's folder as a zip", async () => {
+    prisma.folder.findFirst.mockResolvedValue({ name: "Holiday" } as never);
+    prisma.folder.findMany.mockResolvedValue([] as never);
+    prisma.file.findMany.mockResolvedValue([
+      { filename: "photo.jpg", objectKey: "k1", folderId: FOLDER },
+    ] as never);
+
+    const res = await request(app.getHttpServer())
+      .get(`/folders/${FOLDER}/download`)
+      .set(IDENTITY)
+      .buffer(true)
+      .parse((r, cb) => {
+        const chunks: Buffer[] = [];
+        r.on("data", (c: Buffer) => chunks.push(c));
+        r.on("end", () => cb(null, Buffer.concat(chunks)));
+      })
+      .expect(200)
+      .expect("Content-Type", "application/zip")
+      .expect("Content-Disposition", /filename="Holiday\.zip"/);
+
+    expect((res.body as Buffer).toString("latin1")).toContain("photo.jpg");
+    expect(prisma.folder.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          id: FOLDER,
+          ownerUserId: IDENTITY["x-auth-request-user"],
+          deletedAt: null,
+        },
+      }),
+    );
+  });
+
+  it("404s someone else's folder as a Problem Details body", async () => {
+    prisma.folder.findFirst.mockResolvedValue(null);
+
+    const res = await request(app.getHttpServer())
+      .get(`/folders/${FOLDER}/download`)
+      .set(IDENTITY)
+      .expect(404)
+      .expect("Content-Type", /^application\/problem\+json/);
+    expect(res.body).toMatchObject({ status: 404, detail: "Folder not found" });
+  });
+
+  it("400s an id that isn't a uuid", async () => {
+    await request(app.getHttpServer())
+      .get("/folders/not-a-uuid/download")
+      .set(IDENTITY)
+      .expect(400);
+  });
+
+  it("refuses the admin route to a non-admin", async () => {
+    await request(app.getHttpServer())
+      .get(`/admin/folders/${FOLDER}/download`)
+      .set(IDENTITY)
+      .expect(403);
   });
 });

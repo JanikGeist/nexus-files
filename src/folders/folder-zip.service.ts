@@ -1,8 +1,9 @@
-import { Inject, Injectable, Logger } from "@nestjs/common";
+import { Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import archiver from "archiver";
 import { Readable } from "stream";
 import type { Response } from "express";
 import { PrismaService } from "../prisma/prisma.service";
+import { buildContentDisposition } from "../common/download-headers";
 import {
   STORAGE_ADAPTER,
   type StorageAdapter,
@@ -67,6 +68,42 @@ export class FolderZipService {
   ) {}
 
   /**
+   * The caller's own folder as a zip. Someone else's folder, or one in the
+   * trash, is a 404 — looked up with the owner in the query rather than
+   * FoldersService.get, which answers 403 and so confirms the id exists.
+   */
+  async streamOwnedFolder(
+    res: Response,
+    ownerUserId: string,
+    folderId: string,
+  ): Promise<void> {
+    const folder = await this.prisma.folder.findFirst({
+      where: { id: folderId, ownerUserId, deletedAt: null },
+      select: { name: true },
+    });
+    if (!folder) throw new NotFoundException("Folder not found");
+    await this.streamFolderAsZip(res, {
+      rootFolderId: folderId,
+      folderName: folder.name,
+      ownerUserId,
+    });
+  }
+
+  /** Admin: any user's folder, still limited to that folder's owner's content. */
+  async streamAnyFolder(res: Response, folderId: string): Promise<void> {
+    const folder = await this.prisma.folder.findFirst({
+      where: { id: folderId, deletedAt: null },
+      select: { name: true, ownerUserId: true },
+    });
+    if (!folder) throw new NotFoundException("Folder not found");
+    await this.streamFolderAsZip(res, {
+      rootFolderId: folderId,
+      folderName: folder.name,
+      ownerUserId: folder.ownerUserId,
+    });
+  }
+
+  /**
    * Streams a folder and all its descendants to `res` as a zip. Subfolder
    * structure is preserved via relative entry paths. The zip size is not known
    * up front, so the response is chunked (no Content-Length).
@@ -90,7 +127,10 @@ export class FolderZipService {
         select: { id: true, name: true },
       });
       for (const child of children) {
-        relPath.set(child.id, relPath.get(current)! + child.name + "/");
+        relPath.set(
+          child.id,
+          relPath.get(current)! + zipSegment(child.name) + "/",
+        );
         allFolderIds.push(child.id);
         queue.push(child.id);
       }
@@ -106,12 +146,11 @@ export class FolderZipService {
     });
 
     const archive = archiver("zip", { zlib: { level: 1 } });
-    const encodedName = encodeURIComponent(folderName);
     res.status(200);
     res.setHeader("Content-Type", "application/zip");
     res.setHeader(
       "Content-Disposition",
-      `attachment; filename="${encodedName}.zip"`,
+      buildContentDisposition(`${folderName}.zip`, "attachment"),
     );
     res.setHeader("Cache-Control", "no-store");
 
@@ -128,13 +167,41 @@ export class FolderZipService {
 
     archive.pipe(res);
 
+    const used = new Set<string>();
     for (const file of files) {
       const dir = file.folderId ? (relPath.get(file.folderId) ?? "") : "";
       archive.append(new LazyObjectStream(this.storage, file.objectKey), {
-        name: dir + file.filename,
+        name: uniqueEntryName(used, dir, zipSegment(file.filename)),
       });
     }
 
     await archive.finalize();
   }
+}
+
+/**
+ * One path segment of a zip entry. File and folder names are free text, so a
+ * name like "../x" or "a/b" would otherwise write outside the extraction
+ * directory in some unzip tools, or invent folders that don't exist.
+ */
+export function zipSegment(name: string): string {
+  const flat = name.replace(/[/\\]/g, "_").trim();
+  return flat === "" || flat === "." || flat === ".." ? "_" : flat;
+}
+
+/**
+ * Two files may share a name in one folder (the trash, a rename), and some
+ * unzip tools silently overwrite duplicates. Later ones get " (2)", " (3)"...
+ * before the extension.
+ */
+function uniqueEntryName(used: Set<string>, dir: string, name: string): string {
+  let candidate = dir + name;
+  const dot = name.lastIndexOf(".");
+  const [stem, ext] =
+    dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+  for (let n = 2; used.has(candidate.toLowerCase()); n += 1) {
+    candidate = `${dir}${stem} (${n})${ext}`;
+  }
+  used.add(candidate.toLowerCase());
+  return candidate;
 }

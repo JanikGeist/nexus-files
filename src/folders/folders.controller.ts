@@ -8,6 +8,7 @@ import {
   Param,
   Patch,
   Post,
+  ParseUUIDPipe,
   Query,
   Res,
   UseGuards,
@@ -94,17 +95,12 @@ export class FoldersController {
   }
 
   @Get(":id/download")
-  async download(
+  download(
     @CurrentIdentity() identity: Identity,
-    @Param("id") id: string,
+    @Param("id", ParseUUIDPipe) id: string,
     @Res() res: Response,
-  ) {
-    const folder = await this.folders.get(identity.userId, id); // ownership check
-    await this.folderZip.streamFolderAsZip(res, {
-      rootFolderId: id,
-      folderName: folder.name,
-      ownerUserId: identity.userId,
-    });
+  ): Promise<void> {
+    return this.folderZip.streamOwnedFolder(res, identity.userId, id);
   }
 
   @Patch(":id")

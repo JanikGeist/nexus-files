@@ -8,6 +8,7 @@ import {
   Param,
   Patch,
   Post,
+  ParseUUIDPipe,
   Query,
   Res,
   UseGuards,
@@ -75,13 +76,11 @@ export class AdminController {
   }
 
   @Get("folders/:id/download")
-  async downloadFolder(@Param("id") id: string, @Res() res: Response) {
-    const folder = await this.folders.adminGet(id);
-    await this.folderZip.streamFolderAsZip(res, {
-      rootFolderId: id,
-      folderName: folder.name,
-      ownerUserId: folder.ownerUserId,
-    });
+  downloadFolder(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    return this.folderZip.streamAnyFolder(res, id);
   }
 
   // --- File admin routes ---
