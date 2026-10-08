@@ -9,7 +9,9 @@
  * Idempotent and re-runnable: registration is an upsert, so re-running it after
  * a partial failure is the documented remedy.
  *
- *   npx ts-node scripts/backfill-resource-owners.ts
+ * Exits non-zero and lists what failed if any registration did not go through.
+ *
+ *   npm run backfill:resource-owners   (in the built image: node dist/scripts/backfill-resource-owners.js)
  */
 import {
   DelegationTokenService,
@@ -34,6 +36,21 @@ async function main(): Promise<void> {
     ),
   );
 
+  const failed: string[] = [];
+  const tryRegister = async (
+    type: "file" | "folder",
+    id: string,
+    ownerUserId: string,
+  ): Promise<boolean> => {
+    try {
+      await client.registerOrThrow(type, id, ownerUserId);
+      return true;
+    } catch (err: unknown) {
+      failed.push(`${type} ${id}: ${(err as Error).message}`);
+      return false;
+    }
+  };
+
   try {
     // Soft-deleted rows are kept: they are restorable, and a restored file
     // whose ownership was forgotten would come back unshareable.
@@ -50,8 +67,7 @@ async function main(): Promise<void> {
       if (page.length === 0) break;
 
       for (const file of page) {
-        await client.register("file", file.id, file.ownerUserId);
-        files += 1;
+        if (await tryRegister("file", file.id, file.ownerUserId)) files += 1;
       }
       fileCursor = page[page.length - 1]?.id;
       console.log(`  files: ${files}`);
@@ -69,14 +85,19 @@ async function main(): Promise<void> {
       if (page.length === 0) break;
 
       for (const folder of page) {
-        await client.register("folder", folder.id, folder.ownerUserId);
-        folders += 1;
+        if (await tryRegister("folder", folder.id, folder.ownerUserId))
+          folders += 1;
       }
       folderCursor = page[page.length - 1]?.id;
       console.log(`  folders: ${folders}`);
     }
 
     console.log(`Registered ${files} file(s) and ${folders} folder(s).`);
+    if (failed.length > 0) {
+      console.log(`\n${failed.length} failed — re-run to retry:\n`);
+      for (const line of failed) console.log(`  ${line}`);
+      process.exitCode = 1;
+    }
   } finally {
     await prisma.$disconnect();
   }

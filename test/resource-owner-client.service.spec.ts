@@ -97,4 +97,26 @@ describe("ResourceOwnerClientService", () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  describe("registerOrThrow (backfill)", () => {
+    it("throws on a refusal instead of swallowing it", async () => {
+      fetchMock.mockResolvedValue({
+        ok: false,
+        status: 403,
+        text: async () => "forbidden",
+      });
+
+      await expect(
+        service.registerOrThrow("file", "file-1", "owner-1"),
+      ).rejects.toThrow("HTTP 403 forbidden");
+    });
+
+    it("throws when the sharing URL is unset", async () => {
+      delete process.env["NEXUS_SHARING_INTERNAL_URL"];
+
+      await expect(
+        service.registerOrThrow("folder", "folder-1", "owner-1"),
+      ).rejects.toThrow("NEXUS_SHARING_INTERNAL_URL is not set");
+    });
+  });
 });

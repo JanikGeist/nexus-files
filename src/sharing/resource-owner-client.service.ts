@@ -30,53 +30,64 @@ export class ResourceOwnerClientService {
     resourceId: string,
     ownerUserId: string,
   ): Promise<void> {
-    await this.send(
-      "PUT",
-      { resourceType, resourceId, ownerUserId },
+    await this.bestEffort(
+      () => this.registerOrThrow(resourceType, resourceId, ownerUserId),
       `register ${resourceType}`,
     );
+  }
+
+  /**
+   * The same call, failing loudly. For the backfill, which has to report what
+   * it could not register rather than claim success.
+   */
+  async registerOrThrow(
+    resourceType: "file" | "folder",
+    resourceId: string,
+    ownerUserId: string,
+  ): Promise<void> {
+    await this.send("PUT", { resourceType, resourceId, ownerUserId });
   }
 
   async unregister(
     resourceType: "file" | "folder",
     resourceId: string,
   ): Promise<void> {
-    await this.send(
-      "DELETE",
-      { resourceType, resourceId },
+    await this.bestEffort(
+      () => this.send("DELETE", { resourceType, resourceId }),
       `unregister ${resourceType}`,
     );
+  }
+
+  private async bestEffort(
+    call: () => Promise<void>,
+    what: string,
+  ): Promise<void> {
+    try {
+      await call();
+    } catch (err) {
+      this.logger.warn(`Failed to ${what}: ${(err as Error).message}`);
+    }
   }
 
   private async send(
     method: "PUT" | "DELETE",
     body: Record<string, string>,
-    what: string,
   ): Promise<void> {
     const baseUrl = process.env["NEXUS_SHARING_INTERNAL_URL"];
-    if (!baseUrl) {
-      this.logger.warn(`NEXUS_SHARING_INTERNAL_URL not set — skipping ${what}`);
-      return;
-    }
+    if (!baseUrl) throw new Error("NEXUS_SHARING_INTERNAL_URL is not set");
 
-    try {
-      const res = await fetch(`${baseUrl}/internal/resources/owner`, {
-        method,
-        headers: {
-          "Content-Type": "application/json",
-          ...this.tokens.authHeader(),
-        },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      if (!res.ok) {
-        const text = await res.text().catch(() => "");
-        this.logger.warn(
-          `Failed to ${what}: HTTP ${res.status} ${text.slice(0, 200)}`,
-        );
-      }
-    } catch (err) {
-      this.logger.warn(`Failed to ${what}: ${(err as Error).message}`);
+    const res = await fetch(`${baseUrl}/internal/resources/owner`, {
+      method,
+      headers: {
+        "Content-Type": "application/json",
+        ...this.tokens.authHeader(),
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      throw new Error(`HTTP ${res.status} ${text.slice(0, 200)}`);
     }
   }
 }
