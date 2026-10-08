@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
-import archiver from "archiver";
+import archiver, { type Archiver } from "archiver";
 import { Readable } from "stream";
 import type { Response } from "express";
 import { PrismaService } from "../prisma/prisma.service";
@@ -14,48 +14,6 @@ export interface FolderZipOptions {
   folderName: string;
   /** User mode: restrict traversal to this owner. Admin mode: omit. */
   ownerUserId?: string;
-}
-
-/**
- * A Readable that defers the (eager) MinIO GET until archiver actually starts
- * reading this entry. Archiver processes appended entries one at a time, so
- * wrapping each file this way keeps only a single storage download open at a
- * time instead of opening one HTTP connection per file up front.
- */
-class LazyObjectStream extends Readable {
-  private started = false;
-  private inner: Readable | null = null;
-
-  constructor(
-    private readonly storage: StorageAdapter,
-    private readonly objectKey: string,
-  ) {
-    super();
-  }
-
-  _read(): void {
-    if (!this.started) {
-      this.started = true;
-      this.storage
-        .download({ objectKey: this.objectKey })
-        .then(({ stream }) => {
-          this.inner = stream;
-          stream.on("data", (chunk) => {
-            if (!this.push(chunk)) stream.pause();
-          });
-          stream.on("end", () => this.push(null));
-          stream.on("error", (err) => this.destroy(err));
-        })
-        .catch((err: unknown) => this.destroy(err as Error));
-    } else if (this.inner) {
-      this.inner.resume();
-    }
-  }
-
-  _destroy(err: Error | null, cb: (err: Error | null) => void): void {
-    if (this.inner && !this.inner.destroyed) this.inner.destroy();
-    cb(err);
-  }
 }
 
 @Injectable()
@@ -154,35 +112,99 @@ export class FolderZipService {
     );
     res.setHeader("Cache-Control", "no-store");
 
+    // The client going away mid-zip: stop fetching, and release the one
+    // storage stream that is open so its socket goes back to the SDK pool.
+    const gone = new AbortController();
+    let current: Readable | null = null;
     res.on("close", () => {
-      if (!archive.destroyed) archive.destroy();
+      if (res.writableFinished) return;
+      gone.abort();
+      current?.destroy();
+      archive.abort();
     });
     archive.on("warning", (err: Error) =>
       this.logger.warn(`Zip warning (${rootFolderId}): ${String(err)}`),
     );
-    archive.on("error", (err: Error) => {
-      this.logger.error(`Zip error (${rootFolderId}): ${String(err)}`);
-      res.destroy(err);
-    });
+    // Errors are handled where each entry is awaited; this listener only
+    // keeps one that surfaces between entries from being unhandled.
+    archive.on("error", () => undefined);
 
     archive.pipe(res);
 
-    // An explicit entry per subfolder, so empty ones survive: a zip otherwise
-    // only knows the folders its files sit in.
-    for (const dir of relPath.values()) {
-      if (dir) archive.append(Buffer.alloc(0), { name: dir });
-    }
+    try {
+      // An explicit entry per subfolder, so empty ones survive: a zip
+      // otherwise only knows the folders its files sit in.
+      for (const dir of relPath.values()) {
+        if (dir) await appendEntry(archive, Buffer.alloc(0), dir, gone.signal);
+      }
 
-    const used = new Set<string>();
-    for (const file of files) {
-      const dir = file.folderId ? (relPath.get(file.folderId) ?? "") : "";
-      archive.append(new LazyObjectStream(this.storage, file.objectKey), {
-        name: uniqueEntryName(used, dir, zipSegment(file.filename)),
-      });
-    }
+      // One file at a time: archiver pipes every appended stream at once, so
+      // appending them all up front would open one storage GET per file.
+      const used = new Set<string>();
+      for (const file of files) {
+        if (gone.signal.aborted) return;
+        const dir = file.folderId ? (relPath.get(file.folderId) ?? "") : "";
+        const { stream } = await this.storage.download({
+          objectKey: file.objectKey,
+        });
+        current = stream;
+        if (gone.signal.aborted) {
+          stream.destroy();
+          return;
+        }
+        await appendEntry(
+          archive,
+          stream,
+          uniqueEntryName(used, dir, zipSegment(file.filename)),
+          gone.signal,
+        );
+        current = null;
+      }
 
-    await archive.finalize();
+      await archive.finalize();
+    } catch (err: unknown) {
+      if (gone.signal.aborted) return;
+      // Headers are long sent, so there is no error response left to give:
+      // cutting the connection is what makes the client see a failed download
+      // rather than a truncated zip that looks complete.
+      this.logger.error(`Zip of folder ${rootFolderId} failed: ${String(err)}`);
+      current?.destroy();
+      archive.abort();
+      // Without the error: destroy(err) would make the response emit "error",
+      // which archiver's pipe re-throws when nothing listens. It is logged above.
+      res.destroy();
+    }
   }
+}
+
+/**
+ * Appends one entry and waits until archiver has written it. A storage stream
+ * that fails is not seen by archiver, which reads it through its own pipe, so
+ * its error is caught here; otherwise it would be an uncaught exception.
+ */
+function appendEntry(
+  archive: Archiver,
+  source: Readable | Buffer,
+  name: string,
+  signal: AbortSignal,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const done = (err?: unknown) => {
+      archive.off("entry", onEntry);
+      archive.off("error", done);
+      signal.removeEventListener("abort", onAbort);
+      if (source instanceof Readable) source.off("error", done);
+      if (err) reject(err);
+      else resolve();
+    };
+    const onEntry = () => done();
+    const onAbort = () => done(new Error("Client went away"));
+    archive.on("entry", onEntry);
+    archive.on("error", done);
+    signal.addEventListener("abort", onAbort);
+    if (source instanceof Readable) source.on("error", done);
+    archive.append(source, { name });
+  });
 }
 
 /**
