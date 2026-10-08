@@ -15,6 +15,11 @@ const IDENTITY = {
   "x-auth-request-groups": "[]",
 };
 
+const ADMIN = {
+  ...IDENTITY,
+  "x-auth-request-groups": "role:ROLE_ADMIN,role:ROLE_USER",
+};
+
 // Boots the real app through configureApp(), so the error filter and the
 // validation pipe are the ones production runs.
 describe("HTTP pipeline (e2e)", () => {
@@ -152,6 +157,47 @@ describe("GET /folders/:id/download (e2e)", () => {
     await request(app.getHttpServer())
       .get("/folders/not-a-uuid/download")
       .set(IDENTITY)
+      .expect(400);
+  });
+
+  it("401s both routes without identity headers", async () => {
+    await request(app.getHttpServer())
+      .get(`/folders/${FOLDER}/download`)
+      .expect(401);
+    await request(app.getHttpServer())
+      .get(`/admin/folders/${FOLDER}/download`)
+      .expect(401);
+  });
+
+  it("lets an admin zip any user's folder", async () => {
+    prisma.folder.findFirst.mockResolvedValue({
+      name: "Theirs",
+      ownerUserId: "33333333-3333-4333-8333-333333333333",
+    } as never);
+    prisma.folder.findMany.mockResolvedValue([] as never);
+    prisma.file.findMany.mockResolvedValue([] as never);
+
+    await request(app.getHttpServer())
+      .get(`/admin/folders/${FOLDER}/download`)
+      .set(ADMIN)
+      .expect(200)
+      .expect("Content-Type", "application/zip");
+  });
+
+  it("404s an admin request for a folder that doesn't exist", async () => {
+    prisma.folder.findFirst.mockResolvedValue(null);
+
+    await request(app.getHttpServer())
+      .get(`/admin/folders/${FOLDER}/download`)
+      .set(ADMIN)
+      .expect(404)
+      .expect("Content-Type", /^application\/problem\+json/);
+  });
+
+  it("400s an admin request with an id that isn't a uuid", async () => {
+    await request(app.getHttpServer())
+      .get("/admin/folders/not-a-uuid/download")
+      .set(ADMIN)
       .expect(400);
   });
 
