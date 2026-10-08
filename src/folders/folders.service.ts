@@ -10,6 +10,7 @@ import type { Folder } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import type { CreateFolderDto } from "./dto/create-folder.dto";
 import type { UpdateFolderDto } from "./dto/update-folder.dto";
+import { ResourceOwnerClientService } from "../sharing/resource-owner-client.service";
 
 const RETENTION_DAYS = parseInt(process.env["RETENTION_DAYS"] ?? "30", 10);
 
@@ -20,7 +21,10 @@ export interface FolderPage {
 
 @Injectable()
 export class FoldersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly resourceOwners: ResourceOwnerClientService,
+  ) {}
 
   async create(ownerUserId: string, dto: CreateFolderDto): Promise<Folder> {
     if (dto.parentId) {
@@ -29,13 +33,20 @@ export class FoldersService {
 
     await this.assertNameAvailable(ownerUserId, dto.parentId ?? null, dto.name);
 
-    return this.prisma.folder.create({
+    const folder = await this.prisma.folder.create({
       data: {
         ownerUserId,
         parentId: dto.parentId ?? null,
         name: dto.name.trim(),
       },
     });
+
+    // Without this nexus-sharing has no owner of record for the folder and
+    // refuses to share it. Best-effort by design — the client logs and returns
+    // rather than failing the create.
+    await this.resourceOwners.register("folder", folder.id, ownerUserId);
+
+    return folder;
   }
 
   async get(ownerUserId: string, id: string): Promise<Folder> {
@@ -305,13 +316,15 @@ export class FoldersService {
       if (!parent) throw new NotFoundException("Parent folder not found");
     }
     await this.assertNameAvailable(ownerUserId, dto.parentId ?? null, dto.name);
-    return this.prisma.folder.create({
+    const folder = await this.prisma.folder.create({
       data: {
         ownerUserId,
         parentId: dto.parentId ?? null,
         name: dto.name.trim(),
       },
     });
+    await this.resourceOwners.register("folder", folder.id, ownerUserId);
+    return folder;
   }
 
   async adminUpdate(id: string, dto: UpdateFolderDto): Promise<Folder> {

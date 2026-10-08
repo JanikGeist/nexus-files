@@ -14,6 +14,7 @@ import { FoldersModule } from "./folders/folders.module";
 import { FilesModule } from "./files/files.module";
 import { RetentionModule } from "./retention/retention.module";
 import { NotificationsModule } from "./notifications/notifications.module";
+import { SharingModule } from "./sharing/sharing.module";
 import { InternalFilesModule } from "./internal/internal-files.module";
 import { HealthController } from "./health/health.controller";
 import { UserCleanupConsumer } from "./users/user-cleanup.consumer";
@@ -38,6 +39,7 @@ import { UserCleanupConsumer } from "./users/user-cleanup.consumer";
           prismaIdempotencyStore(() => prisma.processedMessage),
       },
     }),
+    SharingModule,
     StorageModule,
     FoldersModule,
     FilesModule,

@@ -9,6 +9,7 @@ import { mockDeep } from "jest-mock-extended";
 import { FoldersService } from "../src/folders/folders.service";
 import type { PrismaService } from "../src/prisma/prisma.service";
 import type { Folder } from "@prisma/client";
+import type { ResourceOwnerClientService } from "../src/sharing/resource-owner-client.service";
 
 function makeFolder(overrides: Partial<Folder> = {}): Folder {
   return {
@@ -27,10 +28,15 @@ function makeFolder(overrides: Partial<Folder> = {}): Folder {
 describe("FoldersService", () => {
   let service: FoldersService;
   let prisma: DeepMockProxy<PrismaService>;
+  let resourceOwners: DeepMockProxy<ResourceOwnerClientService>;
 
   beforeEach(() => {
     prisma = mockDeep<PrismaService>();
-    service = new FoldersService(prisma as unknown as PrismaService);
+    resourceOwners = mockDeep<ResourceOwnerClientService>();
+    service = new FoldersService(
+      prisma as unknown as PrismaService,
+      resourceOwners as unknown as ResourceOwnerClientService,
+    );
   });
 
   describe("get", () => {
