@@ -116,6 +116,22 @@ describe("FolderZipService", () => {
     expect(storage.download).not.toHaveBeenCalled();
   });
 
+  it("keeps an empty subfolder as a directory entry", async () => {
+    prisma.folder.findMany.mockImplementation((args) => {
+      const parentId = (args as { where: { parentId: string } }).where.parentId;
+      if (parentId === "root")
+        return Promise.resolve([{ id: "sub", name: "Empty" }]) as never;
+      return Promise.resolve([]) as never;
+    });
+    prisma.file.findMany.mockResolvedValue([] as never);
+
+    const asText = (
+      await run({ rootFolderId: "root", folderName: "Root" })
+    ).toString("latin1");
+
+    expect(asText).toContain("Empty/");
+  });
+
   it("never lets a name climb out of the extraction directory", async () => {
     prisma.folder.findMany.mockImplementation((args) => {
       const parentId = (args as { where: { parentId: string } }).where.parentId;

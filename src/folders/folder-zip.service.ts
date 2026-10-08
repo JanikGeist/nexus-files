@@ -167,6 +167,12 @@ export class FolderZipService {
 
     archive.pipe(res);
 
+    // An explicit entry per subfolder, so empty ones survive: a zip otherwise
+    // only knows the folders its files sit in.
+    for (const dir of relPath.values()) {
+      if (dir) archive.append(Buffer.alloc(0), { name: dir });
+    }
+
     const used = new Set<string>();
     for (const file of files) {
       const dir = file.folderId ? (relPath.get(file.folderId) ?? "") : "";
