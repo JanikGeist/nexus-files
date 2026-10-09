@@ -16,6 +16,7 @@ import {
   Res,
 } from "@nestjs/common";
 import type { Request, Response } from "express";
+import type { File } from "@prisma/client";
 import { FoldersService } from "./folders.service";
 import { FilesService } from "../files/files.service";
 import { UploadService } from "../files/upload.service";
@@ -115,7 +116,7 @@ export class SharedFoldersControllerBase {
   ) {
     await this.assertFolderAccess(req, id);
     const file = await this.files.adminGet(fileId);
-    await this.assertFileInFolder(file.folderId, req);
+    await this.assertFileInFolder(file, req);
     return file;
   }
 
@@ -127,7 +128,7 @@ export class SharedFoldersControllerBase {
   ) {
     await this.assertFolderAccess(req, id);
     const file = await this.files.adminGet(fileId);
-    await this.assertFileInFolder(file.folderId, req);
+    await this.assertFileInFolder(file, req);
     return {
       downloadUrl: `/api/files/${this.routeBase}/${id}/files/${fileId}/content`,
     };
@@ -143,7 +144,7 @@ export class SharedFoldersControllerBase {
   ) {
     await this.assertFolderAccess(req, id);
     const file = await this.files.adminGet(fileId);
-    await this.assertFileInFolder(file.folderId, req);
+    await this.assertFileInFolder(file, req);
     const result = await this.files.adminStreamDownload(fileId, range);
     res.status(result.statusCode);
     setDownloadHeaders(res, {
@@ -165,7 +166,7 @@ export class SharedFoldersControllerBase {
   ) {
     await this.assertFolderAccess(req, id);
     const file = await this.files.adminGet(fileId);
-    await this.assertFileInFolder(file.folderId, req);
+    await this.assertFileInFolder(file, req);
     const result = await this.files.adminStreamThumbnail(fileId);
     if (!result)
       throw new NotFoundException("No thumbnail available for this file type");
@@ -242,7 +243,7 @@ export class SharedFoldersControllerBase {
   ) {
     await this.assertFolderAccess(req, id);
     const file = await this.files.adminGet(fileId);
-    await this.assertFileInFolder(file.folderId, req);
+    await this.assertFileInFolder(file, req);
     this.assertPermission(
       req,
       "modify",
@@ -270,7 +271,7 @@ export class SharedFoldersControllerBase {
   ) {
     await this.assertFolderAccess(req, id);
     const file = await this.files.adminGet(fileId);
-    await this.assertFileInFolder(file.folderId, req);
+    await this.assertFileInFolder(file, req);
     this.assertPermission(req, "delete", "Deleting requires delete permission");
     await this.files.adminSoftDelete(fileId);
     void this.maybeNotify(req, "delete", file.filename);
@@ -278,42 +279,44 @@ export class SharedFoldersControllerBase {
 
   // ── Guards ────────────────────────────────────────────────────────────────
 
+  /**
+   * That the requested folder is the shared one or inside it, and that the
+   * shared folder still belongs to the token's owner of record, else a 404.
+   *
+   * The admin reads behind these routes are unscoped, so this is what ties the
+   * token to whose folder it is: nexus-sharing puts the registry's owner in the
+   * token, not whatever a share row claims. Every mismatch looks like a folder
+   * that does not exist, so ids can't be probed with a token.
+   */
   private async assertFolderAccess(
     req: Request,
     requestedId: string,
   ): Promise<void> {
     const access = req.shareAccess;
-    if (!access) throw new ForbiddenException("No share access claims");
-    if (access.resourceType !== "folder") {
-      throw new ForbiddenException("Token is not scoped to a folder resource");
+    if (!access || access.resourceType !== "folder" || !access.ownerUserId) {
+      throw new NotFoundException("Folder not found");
+    }
+    const root = await this.folders.adminGet(access.resourceId);
+    if (root.ownerUserId !== access.ownerUserId) {
+      throw new NotFoundException("Folder not found");
     }
     if (access.resourceId === requestedId) return;
     const isDescendant = await this.folders.isDescendantOf(
       requestedId,
       access.resourceId,
     );
-    if (!isDescendant) {
-      throw new ForbiddenException(
-        "Folder is not within the shared folder tree",
-      );
-    }
+    if (!isDescendant) throw new NotFoundException("Folder not found");
   }
 
-  private async assertFileInFolder(
-    fileFolderId: string | null,
-    req: Request,
-  ): Promise<void> {
+  /** Same rule for a file: inside the shared tree and the same owner. */
+  private async assertFileInFolder(file: File, req: Request): Promise<void> {
     const access = req.shareAccess!;
-    if (fileFolderId === null) {
-      throw new ForbiddenException("File is not inside the shared folder");
-    }
-    if (fileFolderId === access.resourceId) return;
-    const isDescendant = await this.folders.isDescendantOf(
-      fileFolderId,
-      access.resourceId,
-    );
-    if (!isDescendant) {
-      throw new ForbiddenException("File is not inside the shared folder");
+    const inTree =
+      file.folderId !== null &&
+      (file.folderId === access.resourceId ||
+        (await this.folders.isDescendantOf(file.folderId, access.resourceId)));
+    if (!inTree || file.ownerUserId !== access.ownerUserId) {
+      throw new NotFoundException("File not found");
     }
   }
 
