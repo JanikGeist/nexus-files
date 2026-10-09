@@ -1,5 +1,5 @@
 import { ForbiddenException, NotFoundException } from "@nestjs/common";
-import type { Request } from "express";
+import type { Request, Response } from "express";
 import type { ShareAccessClaims } from "../src/authz/share-access.guard";
 import { SharedFoldersController } from "../src/folders/shared-folders.controller";
 import type { FoldersService } from "../src/folders/folders.service";
@@ -103,27 +103,73 @@ describe("SharedFoldersController", () => {
   });
 
   describe("owner of record (TKT-116)", () => {
-    it("404s a token whose owner no longer owns the shared folder", async () => {
-      foldersService.adminGet.mockResolvedValue(
-        makeFolder({ ownerUserId: "someone-else" }),
-      );
-      const req = makeRequest(makeClaims());
+    const ALL = { read: true, write: true, delete: true, modify: true };
+    const F = "folder-uuid-1";
+    const FILE = "file-uuid-1";
+    const res = {} as Response;
+    // Every route a folder token reaches that works on a file in the tree.
+    const fileRoutes: [string, (req: Request) => Promise<unknown>][] = [
+      ["getFile", (req) => controller.getFile(req, F, FILE)],
+      [
+        "getFileDownloadUrl",
+        (req) => controller.getFileDownloadUrl(req, F, FILE),
+      ],
+      [
+        "streamFileContent",
+        (req) => controller.streamFileContent(req, F, FILE, undefined, res),
+      ],
+      [
+        "streamFileThumbnail",
+        (req) => controller.streamFileThumbnail(req, F, FILE, res),
+      ],
+      [
+        "updateFile",
+        (req) => controller.updateFile(req, F, FILE, { filename: "x.pdf" }),
+      ],
+      ["deleteFile", (req) => controller.deleteFile(req, F, FILE)],
+    ];
+    // ...and every route at all, all of which first check the shared folder.
+    const allRoutes: [string, (req: Request) => Promise<unknown>][] = [
+      ["get", (req) => controller.get(req, F)],
+      ["listChildren", (req) => controller.listChildren(req, F, {})],
+      ["update", (req) => controller.update(req, F, { name: "x" })],
+      ["softDelete", (req) => controller.softDelete(req, F)],
+      ["listFiles", (req) => controller.listFiles(req, F)],
+      [
+        "uploadFile",
+        (req) =>
+          controller.uploadFile(req, F, "x.pdf", "10", "application/pdf", "10"),
+      ],
+      ...fileRoutes,
+    ];
 
-      await expect(controller.get(req, "folder-uuid-1")).rejects.toThrow(
-        NotFoundException,
-      );
-    });
+    it.each(allRoutes)(
+      "%s: 404s a token whose owner no longer owns the shared folder",
+      async (_, call) => {
+        foldersService.adminGet.mockResolvedValue(
+          makeFolder({ ownerUserId: "someone-else" }),
+        );
+        filesService.adminGet.mockResolvedValue(makeFile());
 
-    it("404s a file inside the tree that belongs to someone else", async () => {
-      filesService.adminGet.mockResolvedValue(
-        makeFile({ folderId: "folder-uuid-1", ownerUserId: "someone-else" }),
-      );
-      const req = makeRequest(makeClaims());
+        await expect(
+          call(makeRequest(makeClaims({ permissions: ALL }))),
+        ).rejects.toThrow(NotFoundException);
+      },
+    );
 
-      await expect(
-        controller.getFile(req, "folder-uuid-1", "file-uuid-1"),
-      ).rejects.toThrow(NotFoundException);
-    });
+    it.each(fileRoutes)(
+      "%s: 404s a file inside the tree that belongs to someone else",
+      async (_, call) => {
+        filesService.adminGet.mockResolvedValue(
+          makeFile({ folderId: F, ownerUserId: "someone-else" }),
+        );
+
+        await expect(
+          call(makeRequest(makeClaims({ permissions: ALL }))),
+        ).rejects.toThrow(NotFoundException);
+        expect(filesService.adminStreamDownload).not.toHaveBeenCalled();
+      },
+    );
   });
 
   // --- get ---
