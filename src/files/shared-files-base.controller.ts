@@ -69,11 +69,13 @@ export class SharedFilesControllerBase {
     @Body() dto: UpdateFileDto,
   ) {
     await this.sharedFile(req, id);
-    this.assertPermission(
-      req,
-      "modify",
-      "Renaming and moving require modify permission",
-    );
+    this.assertPermission(req, "modify", "Renaming requires modify permission");
+    // A single shared file has no shared tree to move within, and adminUpdate
+    // is unscoped: any folderId here would re-parent the owner's file into
+    // whichever folder the caller names, someone else's included.
+    if (dto.folderId !== undefined) {
+      throw new ForbiddenException("A shared file can't be moved");
+    }
     const result = await this.files.adminUpdate(id, dto);
     this.maybeNotify(req, "modify", result.filename);
     return result;
