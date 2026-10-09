@@ -1,7 +1,7 @@
 {
   "name": "nexus-files",
   "version": "1.0.0",
-  "description": "Nexus Files service \u2014 folder/file management with signed upload/download",
+  "description": "Nexus Files service — folder/file management with signed upload/download",
   "scripts": {
     "build": "nest build",
     "start": "node dist/src/main",
@@ -20,7 +20,7 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.645.0",
     "@aws-sdk/s3-request-presigner": "^3.645.0",
-    "@janikgeist/nexus-authz": "0.1.0",
+    "@janikgeist/nexus-authz": "0.7.0",
     "@janikgeist/nexus-http": "0.1.0",
     "@janikgeist/nexus-messaging": "0.1.1",
     "@nestjs/common": "^10.4.0",
