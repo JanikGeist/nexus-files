@@ -1,5 +1,5 @@
-import { ForbiddenException } from "@nestjs/common";
-import type { Request } from "express";
+import { ForbiddenException, NotFoundException } from "@nestjs/common";
+import type { Request, Response } from "express";
 import type { ShareAccessClaims } from "../src/authz/share-access.guard";
 import { SharedFilesController } from "../src/files/shared-files.controller";
 import type { FilesService } from "../src/files/files.service";
@@ -38,7 +38,8 @@ function makeClaims(
     permissions: { read: true, write: false, delete: false, modify: false },
     actorUserId: null,
     actorUsername: null,
-    ownerUserId: null,
+    // The owner of record nexus-sharing put in the token; owns makeFile().
+    ownerUserId: "owner-1",
     shareId: null,
     notifyOnUpload: false,
     notifyOnDelete: false,
@@ -66,7 +67,58 @@ describe("SharedFilesController", () => {
       notify: jest.fn(),
     } as unknown as jest.Mocked<NotificationBatcherService>;
 
+    filesService.adminGet.mockResolvedValue(makeFile());
     controller = new SharedFilesController(filesService, batcher);
+  });
+
+  describe("owner of record (TKT-116)", () => {
+    const ALL = { read: true, write: true, delete: true, modify: true };
+    // Every route a file token reaches. Each must refuse before touching the
+    // unscoped admin methods.
+    const routes: [string, (req: Request) => Promise<unknown>][] = [
+      ["get", (req) => controller.get(req, "file-uuid-1")],
+      [
+        "getDownloadUrl",
+        (req) => controller.getDownloadUrl(req, "file-uuid-1"),
+      ],
+      [
+        "streamContent",
+        (req) =>
+          controller.streamContent(
+            req,
+            "file-uuid-1",
+            undefined,
+            {} as Response,
+          ),
+      ],
+      [
+        "update",
+        (req) => controller.update(req, "file-uuid-1", { filename: "x.pdf" }),
+      ],
+      ["softDelete", (req) => controller.softDelete(req, "file-uuid-1")],
+    ];
+
+    it.each(routes)(
+      "%s: 404s a token whose owner no longer owns the file",
+      async (_, call) => {
+        filesService.adminGet.mockResolvedValue(
+          makeFile({ ownerUserId: "someone-else" }),
+        );
+
+        await expect(
+          call(makeRequest(makeClaims({ permissions: ALL }))),
+        ).rejects.toThrow(NotFoundException);
+        expect(filesService.adminStreamDownload).not.toHaveBeenCalled();
+        expect(filesService.adminUpdate).not.toHaveBeenCalled();
+        expect(filesService.adminSoftDelete).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(routes)("%s: 404s a token that names no owner", async (_, call) => {
+      await expect(
+        call(makeRequest(makeClaims({ ownerUserId: null, permissions: ALL }))),
+      ).rejects.toThrow(NotFoundException);
+    });
   });
 
   // --- get ---
@@ -82,17 +134,17 @@ describe("SharedFilesController", () => {
       expect(filesService.adminGet).toHaveBeenCalledWith("file-uuid-1");
     });
 
-    it("throws ForbiddenException when token resourceId does not match", async () => {
+    it("throws NotFoundException when token resourceId does not match", async () => {
       const req = makeRequest(makeClaims({ resourceId: "other-file" }));
       await expect(controller.get(req, "file-uuid-1")).rejects.toThrow(
-        ForbiddenException,
+        NotFoundException,
       );
     });
 
-    it("throws ForbiddenException when token resourceType is folder, not file", async () => {
+    it("throws NotFoundException when token resourceType is folder, not file", async () => {
       const req = makeRequest(makeClaims({ resourceType: "folder" }));
       await expect(controller.get(req, "file-uuid-1")).rejects.toThrow(
-        ForbiddenException,
+        NotFoundException,
       );
     });
   });
@@ -120,6 +172,30 @@ describe("SharedFilesController", () => {
       expect(result).toEqual(file);
     });
 
+    it.each([
+      ["a folder", "folder-of-someone-else"],
+      ["the root", null],
+    ])(
+      "refuses moving the file into %s, even with modify permission",
+      async (_, folderId) => {
+        const req = makeRequest(
+          makeClaims({
+            permissions: {
+              read: true,
+              write: true,
+              delete: true,
+              modify: true,
+            },
+          }),
+        );
+
+        await expect(
+          controller.update(req, "file-uuid-1", { folderId }),
+        ).rejects.toThrow(ForbiddenException);
+        expect(filesService.adminUpdate).not.toHaveBeenCalled();
+      },
+    );
+
     it("throws ForbiddenException when token lacks modify permission", async () => {
       const req = makeRequest(makeClaims()); // default has modify: false
       await expect(
@@ -127,7 +203,7 @@ describe("SharedFilesController", () => {
       ).rejects.toThrow(ForbiddenException);
     });
 
-    it("throws ForbiddenException when resourceId does not match", async () => {
+    it("throws NotFoundException when resourceId does not match", async () => {
       const req = makeRequest(
         makeClaims({
           resourceId: "other-file",
@@ -141,7 +217,7 @@ describe("SharedFilesController", () => {
       );
       await expect(
         controller.update(req, "file-uuid-1", { filename: "renamed.pdf" }),
-      ).rejects.toThrow(ForbiddenException);
+      ).rejects.toThrow(NotFoundException);
     });
   });
 

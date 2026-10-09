@@ -1,5 +1,5 @@
-import { ForbiddenException } from "@nestjs/common";
-import type { Request } from "express";
+import { ForbiddenException, NotFoundException } from "@nestjs/common";
+import type { Request, Response } from "express";
 import type { ShareAccessClaims } from "../src/authz/share-access.guard";
 import { SharedFoldersController } from "../src/folders/shared-folders.controller";
 import type { FoldersService } from "../src/folders/folders.service";
@@ -53,7 +53,8 @@ function makeClaims(
     permissions: { read: true, write: false, delete: false, modify: false },
     actorUserId: null,
     actorUsername: null,
-    ownerUserId: null,
+    // The owner of record nexus-sharing put in the token; owns makeFolder().
+    ownerUserId: "owner-1",
     shareId: null,
     notifyOnUpload: false,
     notifyOnDelete: false,
@@ -91,11 +92,83 @@ describe("SharedFoldersController", () => {
     batcher = {
       notify: jest.fn(),
     } as unknown as jest.Mocked<NotificationBatcherService>;
+    // The shared folder itself, owned by the token's owner of record.
+    foldersService.adminGet.mockResolvedValue(makeFolder());
     controller = new SharedFoldersController(
       foldersService,
       filesService,
       uploadsService,
       batcher,
+    );
+  });
+
+  describe("owner of record (TKT-116)", () => {
+    const ALL = { read: true, write: true, delete: true, modify: true };
+    const F = "folder-uuid-1";
+    const FILE = "file-uuid-1";
+    const res = {} as Response;
+    // Every route a folder token reaches that works on a file in the tree.
+    const fileRoutes: [string, (req: Request) => Promise<unknown>][] = [
+      ["getFile", (req) => controller.getFile(req, F, FILE)],
+      [
+        "getFileDownloadUrl",
+        (req) => controller.getFileDownloadUrl(req, F, FILE),
+      ],
+      [
+        "streamFileContent",
+        (req) => controller.streamFileContent(req, F, FILE, undefined, res),
+      ],
+      [
+        "streamFileThumbnail",
+        (req) => controller.streamFileThumbnail(req, F, FILE, res),
+      ],
+      [
+        "updateFile",
+        (req) => controller.updateFile(req, F, FILE, { filename: "x.pdf" }),
+      ],
+      ["deleteFile", (req) => controller.deleteFile(req, F, FILE)],
+    ];
+    // ...and every route at all, all of which first check the shared folder.
+    const allRoutes: [string, (req: Request) => Promise<unknown>][] = [
+      ["get", (req) => controller.get(req, F)],
+      ["listChildren", (req) => controller.listChildren(req, F, {})],
+      ["update", (req) => controller.update(req, F, { name: "x" })],
+      ["softDelete", (req) => controller.softDelete(req, F)],
+      ["listFiles", (req) => controller.listFiles(req, F)],
+      [
+        "uploadFile",
+        (req) =>
+          controller.uploadFile(req, F, "x.pdf", "10", "application/pdf", "10"),
+      ],
+      ...fileRoutes,
+    ];
+
+    it.each(allRoutes)(
+      "%s: 404s a token whose owner no longer owns the shared folder",
+      async (_, call) => {
+        foldersService.adminGet.mockResolvedValue(
+          makeFolder({ ownerUserId: "someone-else" }),
+        );
+        filesService.adminGet.mockResolvedValue(makeFile());
+
+        await expect(
+          call(makeRequest(makeClaims({ permissions: ALL }))),
+        ).rejects.toThrow(NotFoundException);
+      },
+    );
+
+    it.each(fileRoutes)(
+      "%s: 404s a file inside the tree that belongs to someone else",
+      async (_, call) => {
+        filesService.adminGet.mockResolvedValue(
+          makeFile({ folderId: F, ownerUserId: "someone-else" }),
+        );
+
+        await expect(
+          call(makeRequest(makeClaims({ permissions: ALL }))),
+        ).rejects.toThrow(NotFoundException);
+        expect(filesService.adminStreamDownload).not.toHaveBeenCalled();
+      },
     );
   });
 
@@ -111,11 +184,11 @@ describe("SharedFoldersController", () => {
       expect(result).toEqual(folder);
     });
 
-    it("throws ForbiddenException when token resourceId does not match and is not a descendant", async () => {
+    it("throws NotFoundException when token resourceId does not match and is not a descendant", async () => {
       foldersService.isDescendantOf.mockResolvedValue(false);
       const req = makeRequest(makeClaims({ resourceId: "other-folder" }));
       await expect(controller.get(req, "folder-uuid-1")).rejects.toThrow(
-        ForbiddenException,
+        NotFoundException,
       );
     });
 
@@ -136,10 +209,10 @@ describe("SharedFoldersController", () => {
       );
     });
 
-    it("throws ForbiddenException when token resourceType is file, not folder", async () => {
+    it("throws NotFoundException when token resourceType is file, not folder", async () => {
       const req = makeRequest(makeClaims({ resourceType: "file" }));
       await expect(controller.get(req, "folder-uuid-1")).rejects.toThrow(
-        ForbiddenException,
+        NotFoundException,
       );
     });
   });
@@ -163,12 +236,12 @@ describe("SharedFoldersController", () => {
       expect(result).toEqual({ items: [], nextCursor: null });
     });
 
-    it("throws ForbiddenException when resourceId does not match and is not a descendant", async () => {
+    it("throws NotFoundException when resourceId does not match and is not a descendant", async () => {
       foldersService.isDescendantOf.mockResolvedValue(false);
       const req = makeRequest(makeClaims({ resourceId: "other-folder" }));
       await expect(
         controller.listChildren(req, "folder-uuid-1", {}),
-      ).rejects.toThrow(ForbiddenException);
+      ).rejects.toThrow(NotFoundException);
     });
   });
 
@@ -258,11 +331,11 @@ describe("SharedFoldersController", () => {
       expect(result).toEqual({ items: [file], nextCursor: null });
     });
 
-    it("throws ForbiddenException when folder is not in shared tree", async () => {
+    it("throws NotFoundException when folder is not in shared tree", async () => {
       foldersService.isDescendantOf.mockResolvedValue(false);
       const req = makeRequest(makeClaims({ resourceId: "other-folder" }));
       await expect(controller.listFiles(req, "folder-uuid-1")).rejects.toThrow(
-        ForbiddenException,
+        NotFoundException,
       );
     });
   });
@@ -283,7 +356,7 @@ describe("SharedFoldersController", () => {
       expect(result).toEqual(file);
     });
 
-    it("throws ForbiddenException when file is in a different folder", async () => {
+    it("throws NotFoundException when file is in a different folder", async () => {
       const file = makeFile({ folderId: "some-other-folder" });
       filesService.adminGet.mockResolvedValue(file);
       foldersService.isDescendantOf.mockResolvedValue(false);
@@ -291,7 +364,7 @@ describe("SharedFoldersController", () => {
       const req = makeRequest(makeClaims());
       await expect(
         controller.getFile(req, "folder-uuid-1", "file-uuid-1"),
-      ).rejects.toThrow(ForbiddenException);
+      ).rejects.toThrow(NotFoundException);
     });
   });
 });

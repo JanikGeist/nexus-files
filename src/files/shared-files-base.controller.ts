@@ -6,12 +6,14 @@ import {
   Headers,
   HttpCode,
   HttpStatus,
+  NotFoundException,
   Param,
   Patch,
   Req,
   Res,
 } from "@nestjs/common";
 import type { Request, Response } from "express";
+import type { File } from "@prisma/client";
 import { FilesService } from "./files.service";
 import { UpdateFileDto } from "./dto/update-file.dto";
 import { NotificationBatcherService } from "../notifications/notification-batcher.service";
@@ -30,15 +32,13 @@ export class SharedFilesControllerBase {
   }
 
   @Get(":id")
-  async get(@Req() req: Request, @Param("id") id: string) {
-    this.assertFileToken(req, id);
-    return this.files.adminGet(id);
+  get(@Req() req: Request, @Param("id") id: string) {
+    return this.sharedFile(req, id);
   }
 
   @Get(":id/download-url")
   async getDownloadUrl(@Req() req: Request, @Param("id") id: string) {
-    this.assertFileToken(req, id);
-    await this.files.adminGet(id);
+    await this.sharedFile(req, id);
     return { downloadUrl: `/api/files/${this.routeBase}/${id}/content` };
   }
 
@@ -49,7 +49,7 @@ export class SharedFilesControllerBase {
     @Headers("range") range: string | undefined,
     @Res() res: Response,
   ) {
-    this.assertFileToken(req, id);
+    await this.sharedFile(req, id);
     const result = await this.files.adminStreamDownload(id, range);
     res.status(result.statusCode);
     setDownloadHeaders(res, {
@@ -68,12 +68,14 @@ export class SharedFilesControllerBase {
     @Param("id") id: string,
     @Body() dto: UpdateFileDto,
   ) {
-    this.assertFileToken(req, id);
-    this.assertPermission(
-      req,
-      "modify",
-      "Renaming and moving require modify permission",
-    );
+    await this.sharedFile(req, id);
+    this.assertPermission(req, "modify", "Renaming requires modify permission");
+    // A single shared file has no shared tree to move within, and adminUpdate
+    // is unscoped: any folderId here would re-parent the owner's file into
+    // whichever folder the caller names, someone else's included.
+    if (dto.folderId !== undefined) {
+      throw new ForbiddenException("A shared file can't be moved");
+    }
     const result = await this.files.adminUpdate(id, dto);
     this.maybeNotify(req, "modify", result.filename);
     return result;
@@ -82,24 +84,36 @@ export class SharedFilesControllerBase {
   @Delete(":id")
   @HttpCode(HttpStatus.NO_CONTENT)
   async softDelete(@Req() req: Request, @Param("id") id: string) {
-    this.assertFileToken(req, id);
+    const file = await this.sharedFile(req, id);
     this.assertPermission(req, "delete", "Deleting requires delete permission");
-    const file = await this.files.adminGet(id);
     await this.files.adminSoftDelete(id);
     this.maybeNotify(req, "delete", file.filename);
   }
 
-  private assertFileToken(req: Request, requestedId: string): void {
+  /**
+   * The file this token was issued for, or a 404.
+   *
+   * The token names the file and its owner of record (nexus-sharing puts the
+   * registry's owner in, not whatever a share row claims). The file has to
+   * still belong to that owner: the admin reads below are unscoped, so this is
+   * the only thing tying the token to whose file it is. Every mismatch looks
+   * like a file that does not exist, so ids can't be probed with a token.
+   */
+  private async sharedFile(req: Request, requestedId: string): Promise<File> {
     const access = req.shareAccess;
-    if (!access) throw new ForbiddenException("No share access claims");
-    if (access.resourceType !== "file") {
-      throw new ForbiddenException("Token is not scoped to a file resource");
+    if (
+      !access ||
+      access.resourceType !== "file" ||
+      access.resourceId !== requestedId ||
+      !access.ownerUserId
+    ) {
+      throw new NotFoundException("File not found");
     }
-    if (access.resourceId !== requestedId) {
-      throw new ForbiddenException(
-        "Token resourceId does not match requested file",
-      );
+    const file = await this.files.adminGet(requestedId);
+    if (file.ownerUserId !== access.ownerUserId) {
+      throw new NotFoundException("File not found");
     }
+    return file;
   }
 
   private assertPermission(
