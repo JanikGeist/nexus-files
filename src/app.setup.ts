@@ -1,9 +1,11 @@
 import { type INestApplication, ValidationPipe } from "@nestjs/common";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import {
+  applyRuntimeDefaults,
   ProblemDetailsFilter,
   problemValidationExceptionFactory,
 } from "@janikgeist/nexus-http";
+import { setupOpenApi } from "@janikgeist/nexus-http/swagger";
 import * as bodyParser from "body-parser";
 import type { Request, Response, NextFunction } from "express";
 
@@ -21,6 +23,7 @@ import type { Request, Response, NextFunction } from "express";
  * `{ bodyParser: false }`: the JSON parser is registered here instead.
  */
 export function configureApp(app: INestApplication): void {
+  applyRuntimeDefaults(app);
   // Re-enable JSON body parsing for all routes except POST /uploads, so the
   // raw upload endpoint can stream the request body directly to MinIO without
   // buffering it in memory. The path seen here is after Traefik's
@@ -48,8 +51,5 @@ export function configureApp(app: INestApplication): void {
     .setVersion("1.0")
     .addServer("/api/files")
     .build();
-  const document = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup("docs", app, document, {
-    jsonDocumentUrl: "openapi.json",
-  });
+  setupOpenApi(app, SwaggerModule.createDocument(app, swaggerConfig));
 }
