@@ -23,7 +23,7 @@ import { UserCleanupConsumer } from "./users/user-cleanup.consumer";
   imports: [
     ScheduleModule.forRoot(),
     PrismaModule,
-    AuthzModule.forRoot({ serviceName: "nexus-files" }),
+    AuthzModule.forRoot({ serviceName: "nexus-files", callsServices: true }),
     MessagingModule.forRoot({
       serviceName: "files",
       outbox: {

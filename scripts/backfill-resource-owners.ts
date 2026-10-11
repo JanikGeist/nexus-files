@@ -14,7 +14,7 @@
  *   npm run backfill:resource-owners   (in the built image: node dist/scripts/backfill-resource-owners.js)
  */
 import {
-  DelegationTokenService,
+  ServiceTokenClient,
   resolveAuthzOptions,
 } from "@janikgeist/nexus-authz";
 import { PrismaClient } from "@prisma/client";
@@ -31,8 +31,8 @@ async function main(): Promise<void> {
 
   const prisma = new PrismaClient();
   const client = new ResourceOwnerClientService(
-    new DelegationTokenService(
-      resolveAuthzOptions({ serviceName: "nexus-files" }),
+    new ServiceTokenClient(
+      resolveAuthzOptions({ serviceName: "nexus-files", callsServices: true }),
     ),
   );
 
