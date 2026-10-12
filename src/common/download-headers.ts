@@ -92,6 +92,28 @@ export function buildContentDisposition(
 }
 
 /**
+ * Headers for every response that carries a stored object's bytes. The bytes
+ * are user-supplied, so a browser must never sniff them into something active
+ * (HTML, SVG with script) or run them as a document on our origin, even when
+ * opened directly: `nosniff` pins the declared type and `sandbox` gives the
+ * document an opaque origin with scripts disabled (TKT-127).
+ */
+export function setUntrustedContentHeaders(res: Response): void {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+}
+
+/**
+ * Headers for a generated thumbnail: its own type, cached privately for good
+ * (a thumbnail never changes for an object key), served as untrusted content.
+ */
+export function setThumbnailHeaders(res: Response, contentType: string): void {
+  res.setHeader("Content-Type", contentType);
+  res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
+  setUntrustedContentHeaders(res);
+}
+
+/**
  * Set the standard headers for streaming a stored object back to a client.
  * Centralises MIME resolution and `Content-Disposition` so every download
  * endpoint stays consistent.
@@ -119,4 +141,5 @@ export function setDownloadHeaders(
   if (opts.disposition === "attachment")
     res.setHeader("Accept-Ranges", "bytes");
   if (opts.contentRange) res.setHeader("Content-Range", opts.contentRange);
+  setUntrustedContentHeaders(res);
 }

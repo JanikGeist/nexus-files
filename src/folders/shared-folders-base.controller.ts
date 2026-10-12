@@ -21,7 +21,10 @@ import { FoldersService } from "./folders.service";
 import { FilesService } from "../files/files.service";
 import { UploadService } from "../files/upload.service";
 import { streamToResponse } from "../common/stream-to-response";
-import { setDownloadHeaders } from "../common/download-headers";
+import {
+  setDownloadHeaders,
+  setThumbnailHeaders,
+} from "../common/download-headers";
 import { NotificationBatcherService } from "../notifications/notification-batcher.service";
 import { UpdateFolderDto } from "./dto/update-folder.dto";
 import { UpdateFileDto } from "../files/dto/update-file.dto";
@@ -170,8 +173,7 @@ export class SharedFoldersControllerBase {
     const result = await this.files.adminStreamThumbnail(fileId);
     if (!result)
       throw new NotFoundException("No thumbnail available for this file type");
-    res.setHeader("Content-Type", result.contentType);
-    res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
+    setThumbnailHeaders(res, result.contentType);
     streamToResponse(result.stream, res);
   }
 
