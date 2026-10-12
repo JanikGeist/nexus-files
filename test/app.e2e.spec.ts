@@ -180,7 +180,9 @@ describe("GET /folders/:id/download (e2e)", () => {
       })
       .expect(200)
       .expect("Content-Type", "application/zip")
-      .expect("Content-Disposition", /filename="Holiday\.zip"/);
+      .expect("Content-Disposition", /filename="Holiday\.zip"/)
+      .expect("X-Content-Type-Options", "nosniff")
+      .expect("Content-Security-Policy", "default-src 'none'; sandbox");
 
     expect((res.body as Buffer).toString("latin1")).toContain("photo.jpg");
     expect(prisma.folder.findFirst).toHaveBeenCalledWith(
