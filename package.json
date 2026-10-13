@@ -1,6 +1,6 @@
 {
   "name": "nexus-files",
-  "version": "1.0.0",
+  "version": "1.5.1",
   "license": "Apache-2.0",
   "description": "Nexus Files service — folder/file management with signed upload/download",
   "scripts": {
