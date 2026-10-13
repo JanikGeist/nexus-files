@@ -17,6 +17,7 @@ All notable changes to this project are documented here. The format is based on
 - The container runs as a non-root user with tini, a healthcheck and no capabilities; migrations run once as a one-off container, not on start
 - Joins `nexus-edge` and its own backend network instead of the flat `nexus-net`
 - CI runs the shared workflows from nexus-packages, with a blocking dependency audit
+- sharp 0.35.5 at least
 
 ### Fixed
 
