@@ -4,7 +4,7 @@ import { PublicShareAccessGuard } from "./public-share-access.guard";
 import { UserShareAccessGuard } from "./user-share-access.guard";
 
 /**
- * Share-link guards specific to nexus-files. The identity, admin and delegation
+ * Share-link guards specific to nexus-files. The identity, admin and service-token
  * guards come from @janikgeist/nexus-authz (AuthzModule, registered globally).
  */
 @Module({

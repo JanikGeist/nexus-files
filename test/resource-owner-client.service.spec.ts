@@ -1,13 +1,10 @@
-import * as jwt from "jsonwebtoken";
-import {
-  DelegationTokenService,
-  resolveAuthzOptions,
-} from "@janikgeist/nexus-authz";
+import { fakeServiceTokens } from "@janikgeist/nexus-authz/testing";
 import { ResourceOwnerClientService } from "../src/sharing/resource-owner-client.service";
 
 describe("ResourceOwnerClientService", () => {
   let service: ResourceOwnerClientService;
   let fetchMock: jest.Mock;
+  const tokens = fakeServiceTokens();
 
   const OLD_ENV = process.env;
 
@@ -15,18 +12,12 @@ describe("ResourceOwnerClientService", () => {
     process.env = {
       ...OLD_ENV,
       NEXUS_SHARING_INTERNAL_URL: "http://nexus-sharing:3000",
-      INTERNAL_JWT_SECRET: "test-secret-at-least-32-bytes-long!!",
-      INTERNAL_JWT_ISSUER: "http://auth.localhost",
     };
     fetchMock = jest
       .fn()
       .mockResolvedValue({ ok: true, status: 204, text: async () => "" });
     global.fetch = fetchMock as unknown as typeof fetch;
-    service = new ResourceOwnerClientService(
-      new DelegationTokenService(
-        resolveAuthzOptions({ serviceName: "nexus-files" }),
-      ),
-    );
+    service = new ResourceOwnerClientService(tokens);
   });
 
   afterEach(() => {
@@ -34,7 +25,7 @@ describe("ResourceOwnerClientService", () => {
     jest.restoreAllMocks();
   });
 
-  it("PUTs the owner as the sub of a token for nexus-sharing", async () => {
+  it("PUTs the owner in the body, with this service's own token for nexus-sharing", async () => {
     await service.register("file", "file-1", "owner-1");
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -44,21 +35,10 @@ describe("ResourceOwnerClientService", () => {
     expect(JSON.parse(init.body as string)).toEqual({
       resourceType: "file",
       resourceId: "file-1",
+      ownerUserId: "owner-1",
     });
-
-    const auth =
-      (init.headers as Record<string, string>)["authorization"] ?? "";
-    const payload = jwt.verify(
-      auth.replace("Bearer ", ""),
-      "test-secret-at-least-32-bytes-long!!",
-      {
-        algorithms: ["HS256"],
-        issuer: "http://auth.localhost",
-        audience: "nexus-sharing",
-      },
-    ) as jwt.JwtPayload;
-    expect(payload.caller).toBe("nexus-files");
-    expect(payload.sub).toBe("owner-1");
+    expect(tokens.audienceOf(init.headers)).toBe("nexus-sharing");
+    expect(tokens.userTokenOf(init.headers)).toBeUndefined();
   });
 
   it("DELETEs the owner when a resource is hard-deleted", async () => {

@@ -6,14 +6,14 @@ import {
   Res,
   UseGuards,
 } from "@nestjs/common";
-import { DelegationGuard } from "@janikgeist/nexus-authz";
+import { ServiceTokenGuard } from "@janikgeist/nexus-authz";
 import type { Response } from "express";
 import { FilesService } from "../files/files.service";
 import { streamToResponse } from "../common/stream-to-response";
 import { setDownloadHeaders } from "../common/download-headers";
 
 @Controller("internal/files")
-@UseGuards(DelegationGuard)
+@UseGuards(ServiceTokenGuard)
 export class InternalFilesController {
   constructor(private readonly files: FilesService) {}
 

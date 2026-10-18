@@ -38,7 +38,7 @@ declare module "express" {
 
 /**
  * Validates the X-Share-Access-Token header issued by nexus-sharing.
- * Uses SHARING_JWT_SECRET — a dedicated secret separate from INTERNAL_JWT_SECRET.
+ * Uses SHARING_JWT_SECRET, a secret dedicated to share access tokens.
  * Attaches parsed claims to req.shareAccess for use in controllers/services.
  *
  * This guard does NOT validate that the token's resourceId matches the requested

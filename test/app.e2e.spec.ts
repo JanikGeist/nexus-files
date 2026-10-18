@@ -87,6 +87,44 @@ describe("HTTP pipeline (e2e)", () => {
     });
   });
 
+  describe("/internal/files (service tokens, TKT-125)", () => {
+    const FILE = "/internal/files/22222222-2222-4222-8222-222222222222";
+
+    it("lets an allowed service through with its own token", async () => {
+      // The mocked database has no such file.
+      await request(app.getHttpServer())
+        .get(FILE)
+        .set(
+          "Authorization",
+          `Bearer ${await oidc.serviceToken("nexus-meals", "nexus-files")}`,
+        )
+        .expect(404);
+    });
+
+    it("403s a service that isn't in ALLOWED_CALLERS", async () => {
+      await request(app.getHttpServer())
+        .get(FILE)
+        .set(
+          "Authorization",
+          `Bearer ${await oidc.serviceToken("nexus-todos", "nexus-files")}`,
+        )
+        .expect(403);
+    });
+
+    it("401s a token for another service, a browser token or none", async () => {
+      for (const token of [
+        await oidc.serviceToken("nexus-meals", "nexus-sharing"),
+        IDENTITY["x-auth-request-access-token"],
+      ]) {
+        await request(app.getHttpServer())
+          .get(FILE)
+          .set("Authorization", `Bearer ${token}`)
+          .expect(401);
+      }
+      await request(app.getHttpServer()).get(FILE).expect(401);
+    });
+  });
+
   it("404s an unknown route as a Problem Details body", async () => {
     const res = await request(app.getHttpServer())
       .get("/no/such/route")

@@ -1,5 +1,5 @@
 import { Injectable, Logger } from "@nestjs/common";
-import { DelegationTokenService } from "@janikgeist/nexus-authz";
+import { ServiceTokenClient } from "@janikgeist/nexus-authz";
 
 const REQUEST_TIMEOUT_MS = parseInt(
   process.env["SHARING_TIMEOUT_MS"] ?? "5000",
@@ -23,7 +23,7 @@ const REQUEST_TIMEOUT_MS = parseInt(
 export class ResourceOwnerClientService {
   private readonly logger = new Logger(ResourceOwnerClientService.name);
 
-  constructor(private readonly tokens: DelegationTokenService) {}
+  constructor(private readonly tokens: ServiceTokenClient) {}
 
   async register(
     resourceType: "file" | "folder",
@@ -45,9 +45,9 @@ export class ResourceOwnerClientService {
     resourceId: string,
     ownerUserId: string,
   ): Promise<void> {
-    // The owner travels as the token's `sub`: nexus-sharing takes it from there,
-    // never from the body.
-    await this.send("PUT", { resourceType, resourceId }, ownerUserId);
+    // This service's own statement about its own resource (its token, the owner
+    // from its records), which nexus-sharing accepts for file and folder only.
+    await this.send("PUT", { resourceType, resourceId, ownerUserId });
   }
 
   async unregister(
@@ -74,7 +74,6 @@ export class ResourceOwnerClientService {
   private async send(
     method: "PUT" | "DELETE",
     body: Record<string, string>,
-    ownerUserId?: string,
   ): Promise<void> {
     const baseUrl = process.env["NEXUS_SHARING_INTERNAL_URL"];
     if (!baseUrl) throw new Error("NEXUS_SHARING_INTERNAL_URL is not set");
@@ -83,7 +82,7 @@ export class ResourceOwnerClientService {
       method,
       headers: {
         "Content-Type": "application/json",
-        ...this.tokens.authHeader("nexus-sharing", { userId: ownerUserId }),
+        ...(await this.tokens.authHeader("nexus-sharing")),
       },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
