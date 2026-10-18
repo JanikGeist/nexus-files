@@ -13,6 +13,16 @@ services:
         required: false
     networks:
       - nexus-net
+    # Runs as the image's non-root user with no capabilities and a read-only
+    # root filesystem; /tmp is the only writable path.
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    # Videos are staged in /tmp for ffmpeg, so it's on disk, not a RAM tmpfs
+    # that counts against the memory limit.
+    volumes:
+      - files-tmp:/tmp
     logging:
       options:
         max-size: "20m"
@@ -28,6 +38,9 @@ services:
 networks:
   nexus-net:
     external: true
+
+volumes:
+  files-tmp:
 
 secrets:
   # Classic PAT with only read:packages, for installing @janikgeist/* from GitHub Packages.
