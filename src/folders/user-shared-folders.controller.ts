@@ -8,8 +8,8 @@ import { SharedFoldersControllerBase } from "./shared-folders-base.controller";
 
 /**
  * Handles folder access via user-to-user share tokens.
- * Routes live under /shared/user/folders/* and require Traefik JWT validation.
- * The guard enforces that X-Auth-Request-User matches the token's actorUserId.
+ * Routes live under /shared/user/folders/*. The guard verifies the caller's
+ * access token and requires its user to be the token's actorUserId.
  */
 @Controller("shared/user/folders")
 @UseGuards(UserShareAccessGuard)

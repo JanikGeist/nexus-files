@@ -7,18 +7,28 @@ import { configureApp } from "../src/app.setup";
 import { PrismaService } from "../src/prisma/prisma.service";
 import { STORAGE_ADAPTER } from "../src/storage/storage.interface";
 import { Readable } from "stream";
+import { OIDC_CONFIG } from "@janikgeist/nexus-authz";
+import { createTestOidc, type TestOidc } from "@janikgeist/nexus-authz/testing";
 
-const IDENTITY = {
-  "x-auth-request-user": "11111111-1111-4111-8111-111111111111",
-  "x-auth-request-email": "u@example.com",
-  "x-auth-request-preferred-username": "u",
-  "x-auth-request-groups": "[]",
-};
+let IDENTITY: Record<string, string>;
+let ADMIN: Record<string, string>;
+let oidc: TestOidc;
 
-const ADMIN = {
-  ...IDENTITY,
-  "x-auth-request-groups": "role:ROLE_ADMIN,role:ROLE_USER",
-};
+// Signed by a local test issuer, verified for real by the guard (TKT-126).
+beforeAll(async () => {
+  oidc = await createTestOidc();
+  IDENTITY = await oidc.headers({
+    userId: "11111111-1111-4111-8111-111111111111",
+    email: "u@example.com",
+    username: "u",
+    roles: ["ROLE_USER"],
+  });
+  // The roles come from the token, so an admin needs its own.
+  ADMIN = await oidc.headers({
+    userId: "11111111-1111-4111-8111-111111111111",
+    roles: ["ROLE_ADMIN", "ROLE_USER"],
+  });
+});
 
 // Boots the real app through configureApp(), so the error filter and the
 // validation pipe are the ones production runs.
@@ -31,6 +41,8 @@ describe("HTTP pipeline (e2e)", () => {
       .useValue(mockDeep<PrismaService>())
       .overrideProvider(STORAGE_ADAPTER)
       .useValue({})
+      .overrideProvider(OIDC_CONFIG)
+      .useValue(oidc.config)
       .compile();
 
     app = moduleRef.createNestApplication({ bodyParser: false });
@@ -56,7 +68,7 @@ describe("HTTP pipeline (e2e)", () => {
       type: "about:blank",
       title: "Unauthorized",
       status: 401,
-      detail: "Missing identity headers",
+      detail: "Missing access token",
       instance: "/api/files/files",
     });
   });
@@ -99,6 +111,8 @@ describe("GET /folders/:id/download (e2e)", () => {
         download: () =>
           Promise.resolve({ stream: Readable.from(Buffer.from("hello")) }),
       })
+      .overrideProvider(OIDC_CONFIG)
+      .useValue(oidc.config)
       .compile();
 
     app = moduleRef.createNestApplication({ bodyParser: false });

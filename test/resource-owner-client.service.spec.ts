@@ -34,7 +34,7 @@ describe("ResourceOwnerClientService", () => {
     jest.restoreAllMocks();
   });
 
-  it("PUTs the owner with a delegation token naming this service", async () => {
+  it("PUTs the owner as the sub of a token for nexus-sharing", async () => {
     await service.register("file", "file-1", "owner-1");
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -44,7 +44,6 @@ describe("ResourceOwnerClientService", () => {
     expect(JSON.parse(init.body as string)).toEqual({
       resourceType: "file",
       resourceId: "file-1",
-      ownerUserId: "owner-1",
     });
 
     const auth =
@@ -52,9 +51,14 @@ describe("ResourceOwnerClientService", () => {
     const payload = jwt.verify(
       auth.replace("Bearer ", ""),
       "test-secret-at-least-32-bytes-long!!",
-      { algorithms: ["HS256"], issuer: "http://auth.localhost" },
+      {
+        algorithms: ["HS256"],
+        issuer: "http://auth.localhost",
+        audience: "nexus-sharing",
+      },
     ) as jwt.JwtPayload;
     expect(payload.caller).toBe("nexus-files");
+    expect(payload.sub).toBe("owner-1");
   });
 
   it("DELETEs the owner when a resource is hard-deleted", async () => {

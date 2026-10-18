@@ -45,7 +45,9 @@ export class ResourceOwnerClientService {
     resourceId: string,
     ownerUserId: string,
   ): Promise<void> {
-    await this.send("PUT", { resourceType, resourceId, ownerUserId });
+    // The owner travels as the token's `sub`: nexus-sharing takes it from there,
+    // never from the body.
+    await this.send("PUT", { resourceType, resourceId }, ownerUserId);
   }
 
   async unregister(
@@ -72,6 +74,7 @@ export class ResourceOwnerClientService {
   private async send(
     method: "PUT" | "DELETE",
     body: Record<string, string>,
+    ownerUserId?: string,
   ): Promise<void> {
     const baseUrl = process.env["NEXUS_SHARING_INTERNAL_URL"];
     if (!baseUrl) throw new Error("NEXUS_SHARING_INTERNAL_URL is not set");
@@ -80,7 +83,7 @@ export class ResourceOwnerClientService {
       method,
       headers: {
         "Content-Type": "application/json",
-        ...this.tokens.authHeader(),
+        ...this.tokens.authHeader("nexus-sharing", { userId: ownerUserId }),
       },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
