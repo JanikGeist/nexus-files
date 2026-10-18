@@ -1,0 +1,166 @@
+# Changelog
+
+All notable changes to this project are documented here. The format is based on
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Published under the Apache License 2.0, with NOTICE, SECURITY.md, CONTRIBUTING.md, a README and this changelog
+
+### Changed
+
+- Calls to other services use Keycloak service-account tokens with one audience per target, instead of a shared HMAC secret; the owner of a file is named in the request body
+- NestJS 11 on Express 5
+- The container runs as a non-root user with tini, a healthcheck and no capabilities; migrations run once as a one-off container, not on start
+- Joins `nexus-edge` and its own backend network instead of the flat `nexus-net`
+- CI runs the shared workflows from nexus-packages, with a blocking dependency audit
+
+### Fixed
+
+- Routes for files shared with a user take the caller from the verified access token
+
+### Security
+
+- Every user request is authenticated by verifying the Keycloak access token Traefik passes on (`X-Auth-Request-Access-Token`) against the realm's keys, instead of trusting the forwarded headers
+- Stored files are served with `nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`
+
+## [1.5.1] - 2026-10-09
+
+### Fixed
+
+- Share tokens only reach files their owner of record still owns
+
+## [1.5.0] - 2026-10-08
+
+### Added
+
+- Declare ownership of files and folders to nexus-sharing
+- Download a folder as a zip
+
+## [1.4.0] - 2026-10-08
+
+### Added
+
+- RFC 9457 Problem Details for every error
+
+### Changed
+
+- Lint, format and tsconfig from the shared preset
+
+## [1.3.0] - 2026-10-03
+
+### Added
+
+- Internal thumbnail route for calling services
+
+## [1.2.0] - 2026-10-01
+
+### Added
+
+- Drop nexus-plants from ALLOWED_CALLERS example
+- Send share notifications through the RabbitMQ outbox
+- Announce hard-deleted files and folders
+- Clean up a deleted user's data on user.user.deleted
+
+## [1.1.7] - 2026-09-29
+
+### Changed
+
+- Use @janikgeist/nexus-authz
+
+## [1.1.6] - 2026-08-23
+
+### Added
+
+- Report filename, media type and size on the internal file route
+
+## [1.1.5] - 2026-07-01
+
+### Fixed
+
+- Serve correct MIME so mobile downloads land in the gallery
+
+## [1.1.4] - 2026-06-28
+
+### Added
+
+- Filter file listings by type
+- Video poster thumbnails and inline playback support
+
+## [1.1.3] - 2026-06-28
+
+### Fixed
+
+- Make sharp import callable at runtime
+
+## [1.1.2] - 2026-06-28
+
+### Fixed
+
+- Prevent MinIO socket exhaustion and add lazy thumbnails
+
+## [1.1.1] - 2026-06-14
+
+### Added
+
+- Expose OpenAPI spec via @nestjs/swagger
+
+## [1.1.0] - 2026-06-12
+
+### Added
+
+- Read OAuth2 Proxy forward-auth identity headers
+
+### Changed
+
+- Remove invalid legacy workflow stubs
+
+## [1.0.3] - 2026-04-28
+
+### Added
+
+- Feature/internal file stream
+
+## [1.0.2] - 2026-04-26
+
+### Added
+
+- Feature/split public user share routes
+
+## [1.0.1] - 2026-04-11
+
+### Added
+
+- Add shared folder browser API with granular access control
+
+## [1.0.0] - 2026-04-03
+
+### Added
+
+- Initial release
+
+### Changed
+
+- Merge CI and deploy into ci-cd.yml, deploy on v* tags
+
+[Unreleased]: https://github.com/JanikGeist/nexus-files/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/JanikGeist/nexus-files/compare/v1.5.0...v1.5.1
+[1.5.0]: https://github.com/JanikGeist/nexus-files/compare/v1.4.0...v1.5.0
+[1.4.0]: https://github.com/JanikGeist/nexus-files/compare/v1.3.0...v1.4.0
+[1.3.0]: https://github.com/JanikGeist/nexus-files/compare/v1.2.0...v1.3.0
+[1.2.0]: https://github.com/JanikGeist/nexus-files/compare/v1.1.7...v1.2.0
+[1.1.7]: https://github.com/JanikGeist/nexus-files/compare/v1.1.6...v1.1.7
+[1.1.6]: https://github.com/JanikGeist/nexus-files/compare/v1.1.5...v1.1.6
+[1.1.5]: https://github.com/JanikGeist/nexus-files/compare/v1.1.4...v1.1.5
+[1.1.4]: https://github.com/JanikGeist/nexus-files/compare/v1.1.3...v1.1.4
+[1.1.3]: https://github.com/JanikGeist/nexus-files/compare/v1.1.2...v1.1.3
+[1.1.2]: https://github.com/JanikGeist/nexus-files/compare/v1.1.1...v1.1.2
+[1.1.1]: https://github.com/JanikGeist/nexus-files/compare/v1.1.0...v1.1.1
+[1.1.0]: https://github.com/JanikGeist/nexus-files/compare/v1.0.3...v1.1.0
+[1.0.3]: https://github.com/JanikGeist/nexus-files/compare/v1.0.2...v1.0.3
+[1.0.2]: https://github.com/JanikGeist/nexus-files/compare/v1.0.1...v1.0.2
+[1.0.1]: https://github.com/JanikGeist/nexus-files/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/JanikGeist/nexus-files/releases/tag/v1.0.0
