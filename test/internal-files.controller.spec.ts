@@ -75,6 +75,10 @@ describe("InternalFilesController", () => {
     expect(headers["Cache-Control"]).toBe(
       "private, max-age=31536000, immutable",
     );
+    expect(headers["X-Content-Type-Options"]).toBe("nosniff");
+    expect(headers["Content-Security-Policy"]).toBe(
+      "default-src 'none'; sandbox",
+    );
     expect(Buffer.concat(chunks).toString()).toBe("webp-bytes");
   });
 

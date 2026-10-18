@@ -10,7 +10,10 @@ import { ServiceTokenGuard } from "@janikgeist/nexus-authz";
 import type { Response } from "express";
 import { FilesService } from "../files/files.service";
 import { streamToResponse } from "../common/stream-to-response";
-import { setDownloadHeaders } from "../common/download-headers";
+import {
+  setDownloadHeaders,
+  setThumbnailHeaders,
+} from "../common/download-headers";
 
 @Controller("internal/files")
 @UseGuards(ServiceTokenGuard)
@@ -61,8 +64,7 @@ export class InternalFilesController {
     const result = await this.files.internalThumbnail(id);
     if (!result)
       throw new NotFoundException("No thumbnail available for this file type");
-    res.setHeader("Content-Type", result.contentType);
-    res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
+    setThumbnailHeaders(res, result.contentType);
     streamToResponse(result.stream, res);
   }
 

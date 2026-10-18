@@ -1,7 +1,20 @@
+import type { Response } from "express";
 import {
   resolveContentType,
   buildContentDisposition,
+  setDownloadHeaders,
+  setThumbnailHeaders,
 } from "../src/common/download-headers";
+
+function fakeResponse() {
+  const headers: Record<string, string> = {};
+  const res = {
+    setHeader: (name: string, value: string) => {
+      headers[name.toLowerCase()] = value;
+    },
+  } as unknown as Response;
+  return { res, headers };
+}
 
 describe("resolveContentType", () => {
   it("keeps a meaningful stored type", () => {
@@ -51,6 +64,32 @@ describe("buildContentDisposition", () => {
   it("neutralises quotes and backslashes in the ASCII fallback", () => {
     expect(buildContentDisposition('a"b\\c.png', "attachment")).toBe(
       "attachment; filename=\"a_b_c.png\"; filename*=UTF-8''a%22b%5Cc.png",
+    );
+  });
+});
+
+describe("untrusted content headers", () => {
+  it("serves downloads with nosniff and a sandboxing CSP", () => {
+    const { res, headers } = fakeResponse();
+    setDownloadHeaders(res, {
+      filename: "page.html",
+      contentType: "text/html",
+      disposition: "attachment",
+    });
+    expect(headers["x-content-type-options"]).toBe("nosniff");
+    expect(headers["content-security-policy"]).toBe(
+      "default-src 'none'; sandbox",
+    );
+    expect(headers["content-disposition"]).toMatch(/^attachment;/);
+  });
+
+  it("serves thumbnails with nosniff and a sandboxing CSP", () => {
+    const { res, headers } = fakeResponse();
+    setThumbnailHeaders(res, "image/webp");
+    expect(headers["content-type"]).toBe("image/webp");
+    expect(headers["x-content-type-options"]).toBe("nosniff");
+    expect(headers["content-security-policy"]).toBe(
+      "default-src 'none'; sandbox",
     );
   });
 });

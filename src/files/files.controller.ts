@@ -25,7 +25,10 @@ import { ListFilesQueryDto } from "./dto/list-files-query.dto";
 import { BulkFileIdsDto } from "./dto/bulk-file-ids.dto";
 import { BulkMoveFilesDto } from "./dto/bulk-move-files.dto";
 import { streamToResponse } from "../common/stream-to-response";
-import { setDownloadHeaders } from "../common/download-headers";
+import {
+  setDownloadHeaders,
+  setThumbnailHeaders,
+} from "../common/download-headers";
 
 @Controller("files")
 @UseGuards(ForwardedIdentityGuard)
@@ -97,8 +100,7 @@ export class FilesController {
     const result = await this.files.streamThumbnail(identity.userId, id);
     if (!result)
       throw new NotFoundException("No thumbnail available for this file type");
-    res.setHeader("Content-Type", result.contentType);
-    res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
+    setThumbnailHeaders(res, result.contentType);
     streamToResponse(result.stream, res);
   }
 

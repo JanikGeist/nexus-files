@@ -3,7 +3,10 @@ import archiver, { type Archiver } from "archiver";
 import { Readable } from "stream";
 import type { Response } from "express";
 import { PrismaService } from "../prisma/prisma.service";
-import { buildContentDisposition } from "../common/download-headers";
+import {
+  buildContentDisposition,
+  setUntrustedContentHeaders,
+} from "../common/download-headers";
 import {
   STORAGE_ADAPTER,
   type StorageAdapter,
@@ -111,6 +114,7 @@ export class FolderZipService {
       buildContentDisposition(`${folderName}.zip`, "attachment"),
     );
     res.setHeader("Cache-Control", "no-store");
+    setUntrustedContentHeaders(res);
 
     // The client going away mid-zip: stop fetching, and release the one
     // storage stream that is open so its socket goes back to the SDK pool.
