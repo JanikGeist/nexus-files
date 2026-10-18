@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-10-18
+
 ### Added
 
 - Published under the Apache License 2.0, with NOTICE, SECURITY.md, CONTRIBUTING.md, a README and this changelog
@@ -17,6 +19,7 @@ All notable changes to this project are documented here. The format is based on
 - The container runs as a non-root user with tini, a healthcheck and no capabilities; migrations run once as a one-off container, not on start
 - Joins `nexus-edge` and its own backend network instead of the flat `nexus-net`
 - CI runs the shared workflows from nexus-packages, with a blocking dependency audit
+- sharp 0.35.5 at least
 
 ### Fixed
 
@@ -146,7 +149,8 @@ All notable changes to this project are documented here. The format is based on
 
 - Merge CI and deploy into ci-cd.yml, deploy on v* tags
 
-[Unreleased]: https://github.com/JanikGeist/nexus-files/compare/v1.5.1...HEAD
+[Unreleased]: https://github.com/JanikGeist/nexus-files/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/JanikGeist/nexus-files/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/JanikGeist/nexus-files/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/JanikGeist/nexus-files/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/JanikGeist/nexus-files/compare/v1.3.0...v1.4.0
