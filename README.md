@@ -80,8 +80,26 @@ npm ci
 npm run lint:check && npm run typecheck && npm run format:check && npm test
 ```
 
-The same checks run in CI on every pull request. The tests need no database,
+The same checks run in CI on every pull request. These tests need no database,
 broker or MinIO.
+
+```bash
+npm run test:integration
+```
+
+The integration suites in `test/integration` need Docker: they start MySQL and
+RabbitMQ (the production images) with
+[`@janikgeist/nexus-testing`](https://github.com/JanikGeist/nexus-packages/tree/main/packages/testing)
+and run the real app against them, with MinIO replaced by an in-memory store and
+the owner registration at nexus-sharing by a stand-in. They check every route
+against another user's files and folders: without a share, with a share used
+beyond what it covers (another folder, a file outside it, writing with read
+access), and with a misused token (issued to someone else, forged, expired,
+public on the user route). Each is refused and changes nothing (a new route
+without an entry in `ownership.int-spec.ts` fails). They also check that the
+migrations apply as a production service user and match `schema.prisma`, and
+the user cleanup through to the hard delete and its `files.file.deleted` /
+`files.folder.deleted` events. CI runs them in their own job.
 
 ## Configuration
 
