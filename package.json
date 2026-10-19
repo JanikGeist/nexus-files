@@ -2,7 +2,7 @@
   "name": "nexus-files",
   "version": "1.6.1",
   "license": "Apache-2.0",
-  "description": "Nexus Files service \u2014 folder/file management with signed upload/download",
+  "description": "Nexus Files service — folder/file management with signed upload/download",
   "scripts": {
     "build": "nest build",
     "start": "node dist/src/main",
@@ -42,7 +42,7 @@
   },
   "devDependencies": {
     "@janikgeist/nexus-config": "0.1.0",
-    "@janikgeist/nexus-testing": "0.1.0",
+    "@janikgeist/nexus-testing": "0.1.1",
     "@nestjs/cli": "^11.0.24",
     "@nestjs/schematics": "^11.1.0",
     "@nestjs/testing": "^11.2.7",
