@@ -1,9 +1,4 @@
-import {
-  ForbiddenException,
-  Inject,
-  Injectable,
-  NotFoundException,
-} from "@nestjs/common";
+import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import type { File } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import {
@@ -304,13 +299,12 @@ export class FilesService {
 
   // --- Internal helpers ---
 
+  /** Someone else's file is a 404, so file ids can't be probed. */
   async getOwnedFile(ownerUserId: string, id: string): Promise<File> {
     const file = await this.prisma.file.findFirst({
-      where: { id, deletedAt: null },
+      where: { id, ownerUserId, deletedAt: null },
     });
     if (!file) throw new NotFoundException("File not found");
-    if (file.ownerUserId !== ownerUserId)
-      throw new ForbiddenException("Access denied");
     return file;
   }
 

@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
@@ -412,12 +411,11 @@ export class FoldersService {
     ownerUserId: string,
     id: string,
   ): Promise<Folder> {
+    // Someone else's folder is a 404, so folder ids can't be probed.
     const folder = await this.prisma.folder.findFirst({
-      where: { id, deletedAt: null },
+      where: { id, ownerUserId, deletedAt: null },
     });
     if (!folder) throw new NotFoundException("Folder not found");
-    if (folder.ownerUserId !== ownerUserId)
-      throw new ForbiddenException("Access denied");
     return folder;
   }
 
