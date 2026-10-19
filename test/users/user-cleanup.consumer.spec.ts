@@ -5,7 +5,7 @@ import type {
   ReceivedMessage,
 } from "@janikgeist/nexus-messaging";
 import { PoisonMessageError } from "@janikgeist/nexus-messaging";
-import type { PrismaService } from "../../src/prisma/prisma.service";
+import type { Prisma } from "@prisma/client";
 import {
   UserCleanupConsumer,
   toUserDeleted,
@@ -13,23 +13,22 @@ import {
 } from "../../src/users/user-cleanup.consumer";
 
 describe("UserCleanupConsumer", () => {
-  let prisma: DeepMockProxy<PrismaService>;
-  let definition: ConsumerDefinition<UserDeleted>;
+  let tx: DeepMockProxy<Prisma.TransactionClient>;
+  let definition: ConsumerDefinition<UserDeleted, Prisma.TransactionClient>;
   let consumer: UserCleanupConsumer;
 
   beforeEach(async () => {
-    prisma = mockDeep<PrismaService>();
-    prisma.$transaction.mockImplementation(((fn: (tx: unknown) => unknown) =>
-      fn(prisma)) as never);
+    tx = mockDeep<Prisma.TransactionClient>();
     const consumers = {
-      register: jest.fn(async (d: ConsumerDefinition<UserDeleted>) => {
-        definition = d;
-      }),
+      register: jest.fn(
+        async (
+          d: ConsumerDefinition<UserDeleted, Prisma.TransactionClient>,
+        ) => {
+          definition = d;
+        },
+      ),
     } as unknown as MessageConsumers;
-    consumer = new UserCleanupConsumer(
-      consumers,
-      prisma as unknown as PrismaService,
-    );
+    consumer = new UserCleanupConsumer(consumers);
     await consumer.onModuleInit();
   });
 
@@ -42,30 +41,30 @@ describe("UserCleanupConsumer", () => {
 
   it("trashes the user’s files and folders and schedules their hard delete now", async () => {
     const now = new Date("2026-10-01T10:00:00Z");
-    prisma.file.findMany.mockResolvedValue([
+    tx.file.findMany.mockResolvedValue([
       { id: "f1", objectKey: "k1", storageBackend: "minio" },
     ] as never);
-    prisma.folder.findMany.mockResolvedValue([{ id: "d1" }] as never);
+    tx.folder.findMany.mockResolvedValue([{ id: "d1" }] as never);
 
-    await expect(consumer.removeUser("sub-1", now)).resolves.toEqual({
+    await expect(consumer.removeUser(tx, "sub-1", now)).resolves.toEqual({
       files: 1,
       folders: 1,
     });
 
-    expect(prisma.file.findMany).toHaveBeenCalledWith(
+    expect(tx.file.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { ownerUserId: "sub-1", deletedAt: null },
       }),
     );
-    expect(prisma.file.updateMany).toHaveBeenCalledWith({
+    expect(tx.file.updateMany).toHaveBeenCalledWith({
       where: { id: { in: ["f1"] } },
       data: { deletedAt: now },
     });
-    expect(prisma.folder.updateMany).toHaveBeenCalledWith({
+    expect(tx.folder.updateMany).toHaveBeenCalledWith({
       where: { id: { in: ["d1"] } },
       data: { deletedAt: now },
     });
-    expect(prisma.deletionJob.createMany).toHaveBeenCalledWith({
+    expect(tx.deletionJob.createMany).toHaveBeenCalledWith({
       data: [
         {
           resourceType: "file",
@@ -80,15 +79,16 @@ describe("UserCleanupConsumer", () => {
   });
 
   it("does nothing for a user without files", async () => {
-    prisma.file.findMany.mockResolvedValue([]);
-    prisma.folder.findMany.mockResolvedValue([]);
+    tx.file.findMany.mockResolvedValue([]);
+    tx.folder.findMany.mockResolvedValue([]);
 
     await definition.handle({
       data: { userId: "sub-1" },
-    } as ReceivedMessage<UserDeleted>);
+      tx: tx as Prisma.TransactionClient,
+    } as ReceivedMessage<UserDeleted, Prisma.TransactionClient>);
 
-    expect(prisma.file.updateMany).not.toHaveBeenCalled();
-    expect(prisma.deletionJob.createMany).not.toHaveBeenCalled();
+    expect(tx.file.updateMany).not.toHaveBeenCalled();
+    expect(tx.deletionJob.createMany).not.toHaveBeenCalled();
   });
 
   it("parks an event without a userId", () => {

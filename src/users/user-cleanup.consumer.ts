@@ -4,7 +4,7 @@ import {
   MessageConsumers,
   PoisonMessageError,
 } from "@janikgeist/nexus-messaging";
-import { PrismaService } from "../prisma/prisma.service";
+import type { Prisma } from "@prisma/client";
 
 /** Published by nexus-user after an admin deleted a user. */
 export const USER_DELETED = "user.user.deleted";
@@ -25,18 +25,15 @@ export interface UserDeleted {
 export class UserCleanupConsumer implements OnModuleInit {
   private readonly logger = new Logger(UserCleanupConsumer.name);
 
-  constructor(
-    private readonly consumers: MessageConsumers,
-    private readonly prisma: PrismaService,
-  ) {}
+  constructor(private readonly consumers: MessageConsumers) {}
 
   async onModuleInit(): Promise<void> {
-    await this.consumers.register<UserDeleted>({
+    await this.consumers.register<UserDeleted, Prisma.TransactionClient>({
       purpose: "user-cleanup",
       bindings: [{ exchange: EVENTS_EXCHANGE, routingKey: USER_DELETED }],
       validate: toUserDeleted,
-      handle: async ({ data }) => {
-        const removed = await this.removeUser(data.userId);
+      handle: async ({ data, tx }) => {
+        const removed = await this.removeUser(tx, data.userId);
         this.logger.log(
           `user ${data.userId} deleted: scheduled ${removed.files} file(s), ${removed.folders} folder(s) for hard delete`,
         );
@@ -44,49 +41,51 @@ export class UserCleanupConsumer implements OnModuleInit {
     });
   }
 
-  /** Idempotent: only rows not already in the trash are touched. */
-  removeUser(
+  /**
+   * Runs in the message's transaction, so the rows and the processed-message
+   * record go together. Only rows not already in the trash are touched.
+   */
+  async removeUser(
+    tx: Prisma.TransactionClient,
     userId: string,
     now: Date = new Date(),
   ): Promise<{ files: number; folders: number }> {
-    return this.prisma.$transaction(async (tx) => {
-      const files = await tx.file.findMany({
-        where: { ownerUserId: userId, deletedAt: null },
-        select: { id: true, objectKey: true, storageBackend: true },
-      });
-      const folders = await tx.folder.findMany({
-        where: { ownerUserId: userId, deletedAt: null },
-        select: { id: true },
-      });
-      if (files.length === 0 && folders.length === 0)
-        return { files: 0, folders: 0 };
-
-      await tx.file.updateMany({
-        where: { id: { in: files.map((f) => f.id) } },
-        data: { deletedAt: now },
-      });
-      await tx.folder.updateMany({
-        where: { id: { in: folders.map((f) => f.id) } },
-        data: { deletedAt: now },
-      });
-      await tx.deletionJob.createMany({
-        data: [
-          ...files.map((f) => ({
-            resourceType: "file",
-            resourceId: f.id,
-            objectKey: f.objectKey,
-            storageBackend: f.storageBackend,
-            hardDeleteAfter: now,
-          })),
-          ...folders.map((f) => ({
-            resourceType: "folder",
-            resourceId: f.id,
-            hardDeleteAfter: now,
-          })),
-        ],
-      });
-      return { files: files.length, folders: folders.length };
+    const files = await tx.file.findMany({
+      where: { ownerUserId: userId, deletedAt: null },
+      select: { id: true, objectKey: true, storageBackend: true },
     });
+    const folders = await tx.folder.findMany({
+      where: { ownerUserId: userId, deletedAt: null },
+      select: { id: true },
+    });
+    if (files.length === 0 && folders.length === 0)
+      return { files: 0, folders: 0 };
+
+    await tx.file.updateMany({
+      where: { id: { in: files.map((f) => f.id) } },
+      data: { deletedAt: now },
+    });
+    await tx.folder.updateMany({
+      where: { id: { in: folders.map((f) => f.id) } },
+      data: { deletedAt: now },
+    });
+    await tx.deletionJob.createMany({
+      data: [
+        ...files.map((f) => ({
+          resourceType: "file",
+          resourceId: f.id,
+          objectKey: f.objectKey,
+          storageBackend: f.storageBackend,
+          hardDeleteAfter: now,
+        })),
+        ...folders.map((f) => ({
+          resourceType: "folder",
+          resourceId: f.id,
+          hardDeleteAfter: now,
+        })),
+      ],
+    });
+    return { files: files.length, folders: folders.length };
   }
 }
 
