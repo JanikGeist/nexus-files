@@ -17,6 +17,11 @@ interface BatchEntry {
 
 const BATCH_WINDOW_MS = 5_000;
 
+/**
+ * Collects upload/delete/modify pushes for a few seconds and sends one summary.
+ * The summary spans several writes, so it is enqueued after them, not in their
+ * transactions: best effort, lost if the process stops inside the window.
+ */
 @Injectable()
 export class NotificationBatcherService {
   private readonly batches = new Map<string, BatchEntry>();
