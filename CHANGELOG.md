@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-02
+
 ### Fixed
 
 - Someone else's file or folder is a 404 instead of a 403, so file and folder ids can no longer be probed
@@ -165,7 +167,8 @@ All notable changes to this project are documented here. The format is based on
 
 - Merge CI and deploy into ci-cd.yml, deploy on v* tags
 
-[Unreleased]: https://github.com/JanikGeist/nexus-files/compare/v1.6.1...HEAD
+[Unreleased]: https://github.com/JanikGeist/nexus-files/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/JanikGeist/nexus-files/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/JanikGeist/nexus-files/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/JanikGeist/nexus-files/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/JanikGeist/nexus-files/compare/v1.5.0...v1.5.1
