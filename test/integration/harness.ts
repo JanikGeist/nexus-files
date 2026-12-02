@@ -14,6 +14,7 @@ import { configureApp } from "../../src/app.setup";
 import { PrismaService } from "../../src/prisma/prisma.service";
 import { ResourceOwnerClientService } from "../../src/sharing/resource-owner-client.service";
 import {
+  ObjectNotFoundError,
   STORAGE_ADAPTER,
   type StorageAdapter,
 } from "../../src/storage/storage.interface";
@@ -49,7 +50,7 @@ function memoryStorage(objects: IntegrationApp["objects"]): StorageAdapter {
     },
     download({ objectKey }) {
       const object = objects.get(objectKey);
-      if (!object) return Promise.reject(new Error(`no object ${objectKey}`));
+      if (!object) return Promise.reject(new ObjectNotFoundError(objectKey));
       return Promise.resolve({
         stream: Readable.from(object.body),
         contentType: object.contentType,
