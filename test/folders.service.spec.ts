@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   NotFoundException,
 } from "@nestjs/common";
 import type { DeepMockProxy } from "jest-mock-extended";
@@ -83,13 +82,14 @@ describe("FoldersService", () => {
       );
     });
 
-    it("throws ForbiddenException when folder belongs to another user", async () => {
-      prisma.folder.findFirst.mockResolvedValue(
-        makeFolder({ ownerUserId: "user-2" }),
-      );
+    it("looks the folder up as the caller's, so someone else's is a 404", async () => {
+      prisma.folder.findFirst.mockResolvedValue(null);
       await expect(service.get("user-1", "folder-1")).rejects.toThrow(
-        ForbiddenException,
+        NotFoundException,
       );
+      expect(prisma.folder.findFirst).toHaveBeenCalledWith({
+        where: { id: "folder-1", ownerUserId: "user-1", deletedAt: null },
+      });
     });
   });
 

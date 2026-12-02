@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -171,11 +170,4 @@ export class UploadService {
       }
     }
   }
-}
-
-export function assertFolderAccess(folder: unknown, ownerUserId: string): void {
-  if (!folder) throw new NotFoundException("Folder not found");
-  const f = folder as { ownerUserId: string };
-  if (f.ownerUserId !== ownerUserId)
-    throw new ForbiddenException("Access denied");
 }
