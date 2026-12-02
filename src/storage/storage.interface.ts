@@ -37,6 +37,12 @@ export interface StorageAdapter {
   download(params: DownloadParams): Promise<DownloadResult>;
   headObject(params: { objectKey: string }): Promise<ObjectInfo | null>;
   deleteObject(params: { objectKey: string }): Promise<void>;
+  /**
+   * Deletes many objects at once (any number; sent in calls of up to 1,000
+   * keys). A key that doesn't exist counts as deleted. Resolves with the keys
+   * that could not be deleted; rejects only when the backend is unreachable.
+   */
+  deleteObjects(objectKeys: string[]): Promise<string[]>;
 }
 
 export const STORAGE_ADAPTER = Symbol("STORAGE_ADAPTER");

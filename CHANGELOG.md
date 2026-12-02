@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- The hourly hard-delete pass works through every due file and folder in batches instead of at most 50 per hour, and removes objects with bulk deletes
+- A hard-deleted file's cached thumbnail is removed from storage along with its bytes
+- Done deletion jobs and the rows of hard-deleted files are purged 30 days later (daily at 03:00)
+
 ## [1.7.0] - 2026-12-02
 
 ### Fixed

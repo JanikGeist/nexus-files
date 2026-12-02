@@ -3,6 +3,7 @@ import {
   S3Client,
   HeadObjectCommand,
   DeleteObjectCommand,
+  DeleteObjectsCommand,
   CreateBucketCommand,
   HeadBucketCommand,
   PutBucketPolicyCommand,
@@ -17,6 +18,9 @@ import type {
   DownloadResult,
   ObjectInfo,
 } from "../storage.interface";
+
+/** S3 `DeleteObjects` takes at most this many keys per call. */
+const DELETE_OBJECTS_MAX_KEYS = 1000;
 
 @Injectable()
 export class MinioAdapter implements StorageAdapter, OnModuleInit {
@@ -112,6 +116,25 @@ export class MinioAdapter implements StorageAdapter, OnModuleInit {
     await this.client.send(
       new DeleteObjectCommand({ Bucket: this.bucket, Key: params.objectKey }),
     );
+  }
+
+  async deleteObjects(objectKeys: string[]): Promise<string[]> {
+    const failed: string[] = [];
+    for (let i = 0; i < objectKeys.length; i += DELETE_OBJECTS_MAX_KEYS) {
+      const chunk = objectKeys.slice(i, i + DELETE_OBJECTS_MAX_KEYS);
+      const result = await this.client.send(
+        new DeleteObjectsCommand({
+          Bucket: this.bucket,
+          // Quiet: the response lists only the keys that failed.
+          Delete: { Objects: chunk.map((Key) => ({ Key })), Quiet: true },
+        }),
+      );
+      for (const error of result.Errors ?? []) {
+        // S3 counts a missing key as deleted; tolerate backends that don't.
+        if (error.Key && error.Code !== "NoSuchKey") failed.push(error.Key);
+      }
+    }
+    return failed;
   }
 
   private async ensureBucketExists(): Promise<void> {
