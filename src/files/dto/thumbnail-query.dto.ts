@@ -1,4 +1,4 @@
-import { IsInt, IsOptional } from "class-validator";
+import { IsInt, IsOptional, IsString } from "class-validator";
 import { Type } from "class-transformer";
 
 /**
@@ -17,4 +17,13 @@ export class ThumbnailQueryDto {
   @Type(() => Number)
   @IsInt()
   height?: number;
+
+  /**
+   * How an <img> on a shared file carries its access token (it can't set a
+   * header): read by the share guard, only declared here so the strict query
+   * validation lets it through.
+   */
+  @IsOptional()
+  @IsString()
+  shareToken?: string;
 }
