@@ -15,6 +15,7 @@ import {
   Req,
   Res,
 } from "@nestjs/common";
+import { ThumbnailQueryDto } from "../files/dto/thumbnail-query.dto";
 import type { Request, Response } from "express";
 import type { File } from "@prisma/client";
 import { FoldersService } from "./folders.service";
@@ -165,12 +166,13 @@ export class SharedFoldersControllerBase {
     @Req() req: Request,
     @Param("id") id: string,
     @Param("fileId") fileId: string,
+    @Query() size: ThumbnailQueryDto,
     @Res() res: Response,
   ) {
     await this.assertFolderAccess(req, id);
     const file = await this.files.adminGet(fileId);
     await this.assertFileInFolder(file, req);
-    const result = await this.files.adminStreamThumbnail(fileId);
+    const result = await this.files.adminStreamThumbnail(fileId, size);
     if (!result)
       throw new NotFoundException("No thumbnail available for this file type");
     setThumbnailHeaders(res, result.contentType);

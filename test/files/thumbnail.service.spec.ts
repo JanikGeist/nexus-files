@@ -7,7 +7,9 @@ import { mockDeep } from "jest-mock-extended";
 import {
   FAILURE_TTL_MS,
   FFMPEG_TIMEOUT_MS,
+  THUMB_SIZES,
   ThumbnailService,
+  thumbnailSize,
 } from "../../src/files/thumbnail.service";
 import {
   ObjectNotFoundError,
@@ -136,6 +138,66 @@ describe("ThumbnailService", () => {
     expect(meta.format).toBe("webp");
     expect(meta.width).toBe(400);
     expect(objects.get("thumb/a")).toEqual(bytes);
+  });
+
+  it("rounds a requested size up to a fixed list, so the cache stays bounded", () => {
+    expect(THUMB_SIZES).toEqual([64, 128, 256, 400]);
+    const cases: [{ width?: number; height?: number } | undefined, number][] = [
+      [undefined, 400],
+      [{}, 400],
+      [{ width: 32 }, 64],
+      [{ width: 1 }, 64],
+      [{ width: 64 }, 64],
+      [{ width: 65 }, 128],
+      [{ width: 100, height: 200 }, 256],
+      [{ height: 300 }, 400],
+      [{ width: 5000 }, 400],
+      [{ width: -5 }, 400],
+    ];
+    for (const [request, expected] of cases) {
+      expect(thumbnailSize(request)).toBe(expected);
+    }
+  });
+
+  it("generates a sized thumbnail under its own cache key, never enlarging", async () => {
+    objects.set("a", await smallPng()); // 800 x 600
+
+    const small = await service().getThumbnail("a", "image/png", {
+      width: 32,
+      height: 32,
+    });
+    const meta = await sharp(await readAll(small!.stream)).metadata();
+    expect(meta.width).toBe(64);
+    expect(objects.has("thumb/64/a")).toBe(true);
+    expect(objects.has("thumb/a")).toBe(false);
+
+    // Larger than the original: the file's own size, not blown up to 1000.
+    objects.set(
+      "tiny",
+      await sharp({
+        create: { width: 50, height: 30, channels: 3, background: "#fff" },
+      })
+        .png()
+        .toBuffer(),
+    );
+    const tiny = await service().getThumbnail("tiny", "image/png", {
+      width: 256,
+    });
+    expect((await sharp(await readAll(tiny!.stream)).metadata()).width).toBe(
+      50,
+    );
+  });
+
+  it("keeps a failure per size", async () => {
+    objects.set("huge", oversizedPng());
+    const thumbnails = service();
+    await expect(
+      thumbnails.getThumbnail("huge", "image/png", { width: 64 }),
+    ).resolves.toBeNull();
+    const reads = storage.download.mock.calls.length;
+    await thumbnails.getThumbnail("huge", "image/png", { width: 64 });
+    // The second ask for the same size is answered from the failure cache.
+    expect(storage.download.mock.calls.length).toBe(reads + 1);
   });
 
   it("propagates storage errors other than not-found on the cached path", async () => {

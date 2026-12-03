@@ -13,6 +13,7 @@ import {
   Res,
   UseGuards,
 } from "@nestjs/common";
+import { ThumbnailQueryDto } from "./dto/thumbnail-query.dto";
 import { AdminGuard } from "@janikgeist/nexus-authz";
 import type { Response } from "express";
 import { FoldersService } from "../folders/folders.service";
@@ -125,8 +126,12 @@ export class AdminController {
   }
 
   @Get("files/:id/thumbnail")
-  async streamThumbnail(@Param("id") id: string, @Res() res: Response) {
-    const result = await this.files.adminStreamThumbnail(id);
+  async streamThumbnail(
+    @Param("id") id: string,
+    @Query() size: ThumbnailQueryDto,
+    @Res() res: Response,
+  ) {
+    const result = await this.files.adminStreamThumbnail(id, size);
     if (!result)
       throw new NotFoundException("No thumbnail available for this file type");
     setThumbnailHeaders(res, result.contentType);

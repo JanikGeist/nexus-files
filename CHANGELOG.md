@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- A shared file has a thumbnail route (`GET /shared/public/files/:id/thumbnail` and the same for user shares), with the same access as its content: a share page can show a small preview instead of downloading the original. The share token may travel as `?shareToken`, like for videos
+- Thumbnail routes take `?width` and `?height`: the larger one is rounded up to 64, 128, 256 or 400 px (never enlarged beyond the file), so a 32 px icon loads a few KB instead of 400 px of WebP; at most four thumbnails are cached per file
+
 ### Changed
 
 - Thumbnail generation is bounded, so a large gallery or a public share link can't exhaust memory or CPU: at most `THUMBNAIL_CONCURRENCY` (default 2) are generated at once, concurrent requests for the same thumbnail share one generation, images over 50 megapixels get no thumbnail, and ffmpeg is stopped after 20 seconds

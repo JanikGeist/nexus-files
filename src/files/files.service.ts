@@ -8,7 +8,11 @@ import {
 } from "../storage/storage.interface";
 import type { UpdateFileDto } from "./dto/update-file.dto";
 import type { ListFilesQueryDto } from "./dto/list-files-query.dto";
-import { ThumbnailService, type ThumbnailResult } from "./thumbnail.service";
+import {
+  ThumbnailService,
+  type ThumbnailRequest,
+  type ThumbnailResult,
+} from "./thumbnail.service";
 import { buildFileTypeWhere } from "./file-type-filter";
 
 const RETENTION_DAYS = parseInt(process.env["RETENTION_DAYS"] ?? "30", 10);
@@ -33,14 +37,18 @@ export class FilesService {
   async streamThumbnail(
     ownerUserId: string,
     id: string,
+    size?: ThumbnailRequest,
   ): Promise<ThumbnailResult | null> {
     const file = await this.getOwnedFile(ownerUserId, id);
-    return this.thumbnails.getThumbnail(file.objectKey, file.contentType);
+    return this.thumbnails.getThumbnail(file.objectKey, file.contentType, size);
   }
 
-  async adminStreamThumbnail(id: string): Promise<ThumbnailResult | null> {
+  async adminStreamThumbnail(
+    id: string,
+    size?: ThumbnailRequest,
+  ): Promise<ThumbnailResult | null> {
     const file = await this.adminGet(id);
-    return this.thumbnails.getThumbnail(file.objectKey, file.contentType);
+    return this.thumbnails.getThumbnail(file.objectKey, file.contentType, size);
   }
 
   async get(ownerUserId: string, id: string): Promise<File> {
@@ -284,9 +292,12 @@ export class FilesService {
   }
 
   /** Thumbnail for any live file, for service-to-service callers (no owner check). */
-  async internalThumbnail(id: string): Promise<ThumbnailResult | null> {
+  async internalThumbnail(
+    id: string,
+    size?: ThumbnailRequest,
+  ): Promise<ThumbnailResult | null> {
     const file = await this.internalGet(id);
-    return this.thumbnails.getThumbnail(file.objectKey, file.contentType);
+    return this.thumbnails.getThumbnail(file.objectKey, file.contentType, size);
   }
 
   async internalStream(
