@@ -13,6 +13,7 @@ import {
   Res,
   UseGuards,
 } from "@nestjs/common";
+import { ThumbnailQueryDto } from "./dto/thumbnail-query.dto";
 import {
   CurrentIdentity,
   ForwardedIdentityGuard,
@@ -95,9 +96,10 @@ export class FilesController {
   async streamThumbnail(
     @CurrentIdentity() identity: Identity,
     @Param("id") id: string,
+    @Query() size: ThumbnailQueryDto,
     @Res() res: Response,
   ) {
-    const result = await this.files.streamThumbnail(identity.userId, id);
+    const result = await this.files.streamThumbnail(identity.userId, id, size);
     if (!result)
       throw new NotFoundException("No thumbnail available for this file type");
     setThumbnailHeaders(res, result.contentType);

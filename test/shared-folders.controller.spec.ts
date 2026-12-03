@@ -120,7 +120,7 @@ describe("SharedFoldersController", () => {
       ],
       [
         "streamFileThumbnail",
-        (req) => controller.streamFileThumbnail(req, F, FILE, res),
+        (req) => controller.streamFileThumbnail(req, F, FILE, {}, res),
       ],
       [
         "updateFile",

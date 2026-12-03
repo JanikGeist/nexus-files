@@ -66,11 +66,14 @@ describe("InternalFilesController", () => {
 
     await new InternalFilesController(files).streamThumbnail(
       "file-uuid-1",
+      { width: 40 },
       res,
     );
     await done;
 
-    expect(files.internalThumbnail).toHaveBeenCalledWith("file-uuid-1");
+    expect(files.internalThumbnail).toHaveBeenCalledWith("file-uuid-1", {
+      width: 40,
+    });
     expect(headers["Content-Type"]).toBe("image/webp");
     expect(headers["Cache-Control"]).toBe(
       "private, max-age=31536000, immutable",
@@ -90,6 +93,7 @@ describe("InternalFilesController", () => {
     await expect(
       new InternalFilesController(files).streamThumbnail(
         "file-uuid-1",
+        {},
         {} as Response,
       ),
     ).rejects.toThrow(NotFoundException);
