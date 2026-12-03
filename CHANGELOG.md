@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- Thumbnail generation is bounded, so a large gallery or a public share link can't exhaust memory or CPU: at most `THUMBNAIL_CONCURRENCY` (default 2) are generated at once, concurrent requests for the same thumbnail share one generation, images over 50 megapixels get no thumbnail, and ffmpeg is stopped after 20 seconds
+- A cached thumbnail is read with one storage request instead of two
+
 ## [1.7.0] - 2026-12-02
 
 ### Fixed
