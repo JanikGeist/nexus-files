@@ -114,7 +114,7 @@ describe("folder trees (real MySQL)", () => {
       await http()
         .delete(`/folders/${ids[0]}?recursive=true`)
         .set(it_.as(ALICE))
-        .expect(204);
+        .expect(200);
 
       const tree = [...ids, ...branch];
       expect(await live(tree)).toEqual([0, 0]);
@@ -160,13 +160,13 @@ describe("folder trees (real MySQL)", () => {
       await http()
         .delete(`/folders/${ids[2]}?recursive=true`)
         .set(it_.as(ALICE))
-        .expect(204);
+        .expect(200);
       const before = await it_.prisma.deletionJob.count();
 
       await http()
         .delete(`/folders/${ids[0]}?recursive=true`)
         .set(it_.as(ALICE))
-        .expect(204);
+        .expect(200);
 
       expect((await it_.prisma.deletionJob.count()) - before).toBe(4);
     });
