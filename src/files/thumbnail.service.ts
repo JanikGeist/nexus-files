@@ -8,14 +8,35 @@ import { join } from "path";
 import { pipeline } from "stream/promises";
 import { Readable } from "stream";
 import sharp from "sharp";
+import { Semaphore } from "../common/semaphore";
 import {
+  ObjectNotFoundError,
   STORAGE_ADAPTER,
   type StorageAdapter,
 } from "../storage/storage.interface";
 
-const THUMB_PREFIX = "thumb/";
+/** Thumbnails are cached under `thumb/<object key>`. */
+export const THUMB_PREFIX = "thumb/";
 const THUMB_MAX_DIM = 400;
 const THUMB_CONTENT_TYPE = "image/webp";
+
+/** Generations running at once, process-wide (`THUMBNAIL_CONCURRENCY`). */
+const DEFAULT_CONCURRENCY = 2;
+/**
+ * Images with more pixels than this are refused before they are decoded: a
+ * decoded 50 MP RGBA image is already ~200 MB.
+ */
+export const THUMB_MAX_INPUT_PIXELS = 50_000_000;
+/** An ffmpeg frame extraction is killed after this long. */
+export const FFMPEG_TIMEOUT_MS = 20_000;
+/**
+ * A failed generation is remembered this long, so a file that always fails
+ * (corrupt, hostile, too large) can't keep the generation slots busy by being
+ * requested in a loop; the UI shows its icon meanwhile.
+ */
+export const FAILURE_TTL_MS = 5 * 60_000;
+/** Most failures remembered at once; the oldest is dropped first. */
+export const MAX_REMEMBERED_FAILURES = 1000;
 
 export interface ThumbnailResult {
   stream: Readable;
@@ -28,19 +49,39 @@ export interface ThumbnailResult {
  * extracting a poster frame from a video via ffmpeg) and caches it in storage
  * under a `thumb/` prefix; subsequent requests stream the cached object. Grid
  * views fetch these (~10–30 KB) instead of the full-resolution originals.
+ *
+ * Generation is bounded, because a cold gallery (or a public share link) can
+ * ask for hundreds of thumbnails of large originals at once: at most
+ * `THUMBNAIL_CONCURRENCY` run at a time, concurrent requests for the same
+ * thumbnail share one generation, sharp decodes on one thread without a cache
+ * and refuses images over `THUMB_MAX_INPUT_PIXELS`, and ffmpeg is killed after
+ * `FFMPEG_TIMEOUT_MS`.
  */
 @Injectable()
 export class ThumbnailService {
   private readonly logger = new Logger(ThumbnailService.name);
+  private readonly limiter: Semaphore;
+  /** Generations in progress, by thumbnail object key. */
+  private readonly inFlight = new Map<string, Promise<Buffer | null>>();
+  /** Thumbnail key -> time (ms) until which a failed generation isn't retried. */
+  private readonly failures = new Map<string, number>();
 
   constructor(
     @Inject(STORAGE_ADAPTER) private readonly storage: StorageAdapter,
-  ) {}
+  ) {
+    this.limiter = new Semaphore(readConcurrency());
+    // Process-wide sharp settings: one libvips thread per image (the
+    // semaphore bounds the images), and no operation cache holding decoded
+    // originals after they were used.
+    sharp.concurrency(1);
+    sharp.cache(false);
+  }
 
   /**
    * Returns a thumbnail stream for the given object, or `null` if the content
-   * type has no thumbnail (caller should fall back to an icon). Video frame
-   * extraction failures also resolve to `null` rather than throwing.
+   * type has no thumbnail (caller should fall back to an icon). Failed
+   * generation (corrupt file, unsupported codec, oversized image, ffmpeg
+   * timeout) also resolves to `null` rather than throwing.
    */
   async getThumbnail(
     objectKey: string,
@@ -52,28 +93,90 @@ export class ThumbnailService {
 
     const thumbKey = THUMB_PREFIX + objectKey;
 
-    const cached = await this.storage.headObject({ objectKey: thumbKey });
-    if (cached) {
-      const dl = await this.storage.download({ objectKey: thumbKey });
-      return { stream: dl.stream, contentType: THUMB_CONTENT_TYPE };
-    }
+    // Join a generation already running for this thumbnail instead of
+    // reading the cache, which it hasn't written yet.
+    const running = this.inFlight.get(thumbKey);
+    if (running) return toResult(await running);
 
+    const cached = await this.readCached(thumbKey);
+    if (cached) return { stream: cached, contentType: THUMB_CONTENT_TYPE };
+
+    if (this.recentlyFailed(thumbKey)) return null;
+
+    return toResult(await this.generateOnce(objectKey, thumbKey, isVideo));
+  }
+
+  private recentlyFailed(thumbKey: string): boolean {
+    const until = this.failures.get(thumbKey);
+    if (until === undefined) return false;
+    if (until > Date.now()) return true;
+    this.failures.delete(thumbKey);
+    return false;
+  }
+
+  private rememberFailure(thumbKey: string): void {
+    this.failures.delete(thumbKey);
+    this.failures.set(thumbKey, Date.now() + FAILURE_TTL_MS);
+    if (this.failures.size > MAX_REMEMBERED_FAILURES) {
+      const oldest = this.failures.keys().next().value;
+      if (oldest !== undefined) this.failures.delete(oldest);
+    }
+  }
+
+  /** The cached thumbnail's stream, or `null` if it isn't cached yet. */
+  private async readCached(thumbKey: string): Promise<Readable | null> {
+    try {
+      const dl = await this.storage.download({ objectKey: thumbKey });
+      return dl.stream;
+    } catch (err: unknown) {
+      if (err instanceof ObjectNotFoundError) return null;
+      throw err;
+    }
+  }
+
+  /**
+   * Generates and caches the thumbnail once, however many requests ask for it
+   * meanwhile; every caller gets the same bytes. The entry is removed only
+   * after the thumbnail is cached, so later requests find it in storage.
+   */
+  private generateOnce(
+    objectKey: string,
+    thumbKey: string,
+    isVideo: boolean,
+  ): Promise<Buffer | null> {
+    const running = this.inFlight.get(thumbKey);
+    if (running) return running;
+
+    const generation = this.limiter
+      .run(() => this.generateAndCache(objectKey, thumbKey, isVideo))
+      .finally(() => this.inFlight.delete(thumbKey));
+    this.inFlight.set(thumbKey, generation);
+    return generation;
+  }
+
+  private async generateAndCache(
+    objectKey: string,
+    thumbKey: string,
+    isVideo: boolean,
+  ): Promise<Buffer | null> {
     let buffer: Buffer;
     try {
       buffer = isVideo
         ? await this.generateVideo(objectKey)
         : await this.generateImage(objectKey);
     } catch (err: unknown) {
-      // Best-effort: a failed extraction (corrupt file, unsupported codec)
-      // falls back to an icon in the UI rather than erroring the request.
+      // Best-effort: a failed extraction (corrupt file, unsupported codec,
+      // too many pixels, ffmpeg timeout) falls back to an icon in the UI
+      // rather than erroring the request.
       this.logger.warn(
         `Failed to generate thumbnail for ${objectKey}: ${String(err)}`,
       );
+      this.rememberFailure(thumbKey);
       return null;
     }
 
     // Cache for next time. Best-effort: if the write fails we still serve the
-    // freshly generated bytes to the current caller.
+    // freshly generated bytes to the current callers.
     await this.storage
       .upload({
         objectKey: thumbKey,
@@ -87,12 +190,15 @@ export class ThumbnailService {
         );
       });
 
-    return { stream: Readable.from(buffer), contentType: THUMB_CONTENT_TYPE };
+    return buffer;
   }
 
   private async generateImage(objectKey: string): Promise<Buffer> {
     const original = await this.storage.download({ objectKey });
-    const transformer = sharp({ failOn: "none" })
+    const transformer = sharp({
+      failOn: "none",
+      limitInputPixels: THUMB_MAX_INPUT_PIXELS,
+    })
       .rotate() // honour EXIF orientation before resizing
       .resize(THUMB_MAX_DIM, THUMB_MAX_DIM, {
         fit: "inside",
@@ -105,7 +211,13 @@ export class ThumbnailService {
     original.stream.on("error", (err) => transformer.destroy(err));
     original.stream.pipe(transformer);
 
-    return transformer.toBuffer();
+    try {
+      return await transformer.toBuffer();
+    } finally {
+      // sharp may stop reading early (e.g. pixel limit exceeded): release the
+      // storage connection instead of leaving the download half-read.
+      original.stream.destroy();
+    }
   }
 
   /**
@@ -128,7 +240,10 @@ export class ThumbnailService {
       if (frame.length === 0) frame = await this.extractFrame(inputPath, 0);
       if (frame.length === 0) throw new Error("ffmpeg produced no frame");
 
-      return sharp(frame, { failOn: "none" })
+      return await sharp(frame, {
+        failOn: "none",
+        limitInputPixels: THUMB_MAX_INPUT_PIXELS,
+      })
         .resize(THUMB_MAX_DIM, THUMB_MAX_DIM, {
           fit: "inside",
           withoutEnlargement: true,
@@ -140,6 +255,11 @@ export class ThumbnailService {
     }
   }
 
+  /**
+   * Runs ffmpeg for one frame. A process still running after
+   * `FFMPEG_TIMEOUT_MS` (a pathological or hostile file) is killed and the
+   * extraction fails.
+   */
   private extractFrame(
     inputPath: string,
     seekSeconds: number,
@@ -163,13 +283,26 @@ export class ThumbnailService {
 
       const chunks: Buffer[] = [];
       let stderr = "";
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        proc.kill("SIGKILL");
+      }, FFMPEG_TIMEOUT_MS);
+
       proc.stdout.on("data", (c: Buffer) => chunks.push(c));
       proc.stderr.on("data", (c: Buffer) => {
         stderr += c.toString();
       });
-      proc.on("error", reject); // e.g. ffmpeg binary not found
+      proc.on("error", (err) => {
+        // e.g. ffmpeg binary not found
+        clearTimeout(timer);
+        reject(err);
+      });
       proc.on("close", (code) => {
-        if (code === 0) resolve(Buffer.concat(chunks));
+        clearTimeout(timer);
+        if (timedOut)
+          reject(new Error(`ffmpeg killed after ${FFMPEG_TIMEOUT_MS} ms`));
+        else if (code === 0) resolve(Buffer.concat(chunks));
         else
           reject(
             new Error(`ffmpeg exited with code ${code}: ${stderr.trim()}`),
@@ -177,4 +310,22 @@ export class ThumbnailService {
       });
     });
   }
+}
+
+function toResult(buffer: Buffer | null): ThumbnailResult | null {
+  return buffer
+    ? { stream: Readable.from(buffer), contentType: THUMB_CONTENT_TYPE }
+    : null;
+}
+
+function readConcurrency(): number {
+  const raw = process.env["THUMBNAIL_CONCURRENCY"];
+  if (!raw) return DEFAULT_CONCURRENCY;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1) {
+    throw new Error(
+      `THUMBNAIL_CONCURRENCY must be a positive integer, got "${raw}"`,
+    );
+  }
+  return value;
 }
