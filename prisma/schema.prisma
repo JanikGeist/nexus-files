@@ -23,6 +23,7 @@ model Folder {
   files    File[]
 
   @@index([ownerUserId, deletedAt], name: "idx_folder_owner_deleted")
+  @@index([ownerUserId, parentId, deletedAt, name], name: "idx_folder_owner_parent_deleted_name")
   @@index([parentId], name: "idx_folder_parent")
   @@map("folders")
 }
@@ -44,10 +45,10 @@ model File {
 
   folder Folder? @relation(fields: [folderId], references: [id])
 
-  @@index([ownerUserId, deletedAt], name: "idx_file_owner_deleted")
-  @@index([folderId], name: "idx_file_folder")
   @@index([folderId, contentType], name: "idx_file_folder_content_type")
   @@index([ownerUserId, deletedAt, contentType], name: "idx_file_owner_deleted_content_type")
+  @@index([ownerUserId, folderId, deletedAt, filename, id], name: "idx_file_owner_folder_deleted_filename")
+  @@index([folderId, deletedAt, filename, id], name: "idx_file_folder_deleted_filename")
   @@index([hardDeletedAt], name: "idx_file_hard_deleted")
   @@map("files")
 }
