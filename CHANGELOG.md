@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- Folder checks on shared links and the move-cycle check look up the parent chain in one query instead of one per level
+- Deleting a folder tree, and deleting a user's data, write in statements of at most 1,000 rows; a tree's folders are collected with one query before the transaction opens
+
 ## [1.7.0] - 2026-12-02
 
 ### Fixed
