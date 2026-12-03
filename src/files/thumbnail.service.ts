@@ -28,6 +28,14 @@ const DEFAULT_CONCURRENCY = 2;
 export const THUMB_MAX_INPUT_PIXELS = 50_000_000;
 /** An ffmpeg frame extraction is killed after this long. */
 export const FFMPEG_TIMEOUT_MS = 20_000;
+/**
+ * A failed generation is remembered this long, so a file that always fails
+ * (corrupt, hostile, too large) can't keep the generation slots busy by being
+ * requested in a loop; the UI shows its icon meanwhile.
+ */
+export const FAILURE_TTL_MS = 5 * 60_000;
+/** Most failures remembered at once; the oldest is dropped first. */
+export const MAX_REMEMBERED_FAILURES = 1000;
 
 export interface ThumbnailResult {
   stream: Readable;
@@ -54,6 +62,8 @@ export class ThumbnailService {
   private readonly limiter: Semaphore;
   /** Generations in progress, by thumbnail object key. */
   private readonly inFlight = new Map<string, Promise<Buffer | null>>();
+  /** Thumbnail key -> time (ms) until which a failed generation isn't retried. */
+  private readonly failures = new Map<string, number>();
 
   constructor(
     @Inject(STORAGE_ADAPTER) private readonly storage: StorageAdapter,
@@ -90,7 +100,26 @@ export class ThumbnailService {
     const cached = await this.readCached(thumbKey);
     if (cached) return { stream: cached, contentType: THUMB_CONTENT_TYPE };
 
+    if (this.recentlyFailed(thumbKey)) return null;
+
     return toResult(await this.generateOnce(objectKey, thumbKey, isVideo));
+  }
+
+  private recentlyFailed(thumbKey: string): boolean {
+    const until = this.failures.get(thumbKey);
+    if (until === undefined) return false;
+    if (until > Date.now()) return true;
+    this.failures.delete(thumbKey);
+    return false;
+  }
+
+  private rememberFailure(thumbKey: string): void {
+    this.failures.delete(thumbKey);
+    this.failures.set(thumbKey, Date.now() + FAILURE_TTL_MS);
+    if (this.failures.size > MAX_REMEMBERED_FAILURES) {
+      const oldest = this.failures.keys().next().value;
+      if (oldest !== undefined) this.failures.delete(oldest);
+    }
   }
 
   /** The cached thumbnail's stream, or `null` if it isn't cached yet. */
@@ -141,6 +170,7 @@ export class ThumbnailService {
       this.logger.warn(
         `Failed to generate thumbnail for ${objectKey}: ${String(err)}`,
       );
+      this.rememberFailure(thumbKey);
       return null;
     }
 

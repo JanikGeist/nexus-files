@@ -5,6 +5,7 @@ import sharp from "sharp";
 import type { DeepMockProxy } from "jest-mock-extended";
 import { mockDeep } from "jest-mock-extended";
 import {
+  FAILURE_TTL_MS,
   FFMPEG_TIMEOUT_MS,
   ThumbnailService,
 } from "../../src/files/thumbnail.service";
@@ -201,6 +202,24 @@ describe("ThumbnailService", () => {
       service().getThumbnail("huge", "image/png"),
     ).resolves.toBeNull();
     expect(storage.upload).not.toHaveBeenCalled();
+  });
+
+  it("does not retry a failed generation until the failure expires", async () => {
+    objects.set("huge", oversizedPng());
+    const svc = service();
+    jest.useFakeTimers({ doNotFake: ["setImmediate", "nextTick"] });
+
+    await expect(svc.getThumbnail("huge", "image/png")).resolves.toBeNull();
+    const downloads = storage.download.mock.calls.length;
+
+    // Remembered: no storage read, no second generation.
+    await expect(svc.getThumbnail("huge", "image/png")).resolves.toBeNull();
+    expect(storage.download).toHaveBeenCalledTimes(downloads + 1); // cache probe only
+
+    jest.advanceTimersByTime(FAILURE_TTL_MS + 1);
+    await expect(svc.getThumbnail("huge", "image/png")).resolves.toBeNull();
+    // Generated again: the cache probe plus the original download.
+    expect(storage.download.mock.calls.length).toBeGreaterThan(downloads + 1);
   });
 
   it("refuses an invalid THUMBNAIL_CONCURRENCY", () => {
