@@ -38,7 +38,10 @@ from [nexus-packages](https://github.com/JanikGeist/nexus-packages).
   browser-renderable types such as HTML are refused.
 - **Files and folders** (`/api/files/files`, `/api/files/folders`): list,
   rename, move (also in bulk), delete; a folder downloads as a zip.
-- **Thumbnails:** images get a 400 px thumbnail.
+- **Thumbnails:** images and videos get a 400 px WebP thumbnail, generated on
+  first request and cached. Generation is bounded: `THUMBNAIL_CONCURRENCY` at a
+  time, one generation per file however many requests ask, images over 50 MP
+  refused, ffmpeg killed after 20 s.
 - **Safe downloads:** stored bytes are served with `nosniff` and
   `Content-Security-Policy: default-src 'none'; sandbox`, so a stored file
   can't run as a document in the platform's origin.
@@ -113,6 +116,7 @@ Environment variables (see `.env.example`):
 | `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `MINIO_BUCKET` | MinIO credentials and bucket                                           |
 | `MINIO_MAX_SOCKETS`                                    | Concurrent connections to MinIO (default `256`)                        |
 | `RETENTION_DAYS`                                       | Days a deleted item is kept before it is removed (default `30`)        |
+| `THUMBNAIL_CONCURRENCY`                                | Thumbnails generated at once (default `2`)                             |
 | `SHARING_JWT_SECRET`                                   | Verifies nexus-sharing's share access tokens; must match nexus-sharing |
 | `OIDC_ISSUER`                                          | Keycloak realm issuer the access tokens carry                          |
 | `OIDC_JWKS_URL`                                        | Where the realm's signing keys are fetched (in-network)                |

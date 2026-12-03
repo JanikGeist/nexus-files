@@ -11,12 +11,13 @@ import {
   GetObjectCommand,
 } from "@aws-sdk/client-s3";
 import type { Readable } from "stream";
-import type {
-  StorageAdapter,
-  UploadParams,
-  DownloadParams,
-  DownloadResult,
-  ObjectInfo,
+import {
+  ObjectNotFoundError,
+  type StorageAdapter,
+  type UploadParams,
+  type DownloadParams,
+  type DownloadResult,
+  type ObjectInfo,
 } from "../storage.interface";
 
 /** S3 `DeleteObjects` takes at most this many keys per call. */
@@ -79,13 +80,21 @@ export class MinioAdapter implements StorageAdapter, OnModuleInit {
   }
 
   async download(params: DownloadParams): Promise<DownloadResult> {
-    const resp = await this.client.send(
-      new GetObjectCommand({
-        Bucket: this.bucket,
-        Key: params.objectKey,
-        ...(params.range ? { Range: params.range } : {}),
-      }),
-    );
+    let resp;
+    try {
+      resp = await this.client.send(
+        new GetObjectCommand({
+          Bucket: this.bucket,
+          Key: params.objectKey,
+          ...(params.range ? { Range: params.range } : {}),
+        }),
+      );
+    } catch (err: unknown) {
+      if (isNoSuchKey(err)) {
+        throw new ObjectNotFoundError(params.objectKey);
+      }
+      throw err;
+    }
 
     return {
       stream: resp.Body as unknown as Readable,
@@ -187,5 +196,14 @@ function isS3NotFound(err: unknown): boolean {
           .httpStatusCode === 404
       : ("name" in err && (err as { name: string }).name === "NotFound") ||
         ("name" in err && (err as { name: string }).name === "NoSuchBucket"))
+  );
+}
+
+function isNoSuchKey(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "name" in err &&
+    (err as { name: string }).name === "NoSuchKey"
   );
 }

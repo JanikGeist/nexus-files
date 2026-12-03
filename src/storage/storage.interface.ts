@@ -34,6 +34,7 @@ export interface ObjectInfo {
 
 export interface StorageAdapter {
   upload(params: UploadParams): Promise<void>;
+  /** Rejects with `ObjectNotFoundError` when the object does not exist. */
   download(params: DownloadParams): Promise<DownloadResult>;
   headObject(params: { objectKey: string }): Promise<ObjectInfo | null>;
   deleteObject(params: { objectKey: string }): Promise<void>;
@@ -43,6 +44,14 @@ export interface StorageAdapter {
    * that could not be deleted; rejects only when the backend is unreachable.
    */
   deleteObjects(objectKeys: string[]): Promise<string[]>;
+}
+
+/** Thrown by `StorageAdapter.download()` when the object does not exist. */
+export class ObjectNotFoundError extends Error {
+  constructor(readonly objectKey: string) {
+    super(`Object not found: ${objectKey}`);
+    this.name = "ObjectNotFoundError";
+  }
 }
 
 export const STORAGE_ADAPTER = Symbol("STORAGE_ADAPTER");
