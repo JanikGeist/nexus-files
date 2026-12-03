@@ -6,12 +6,23 @@ import {
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import type { Folder } from "@prisma/client";
+import { chunks } from "../common/chunks";
 import { PrismaService } from "../prisma/prisma.service";
 import type { CreateFolderDto } from "./dto/create-folder.dto";
 import type { UpdateFolderDto } from "./dto/update-folder.dto";
 import { ResourceOwnerClientService } from "../sharing/resource-owner-client.service";
 
 const RETENTION_DAYS = parseInt(process.env["RETENTION_DAYS"] ?? "30", 10);
+
+/** How far up a shared-folder check looks for the shared root. */
+const SHARED_TREE_MAX_DEPTH = 20;
+/**
+ * How far up the cycle check looks before a move. Below MySQL's
+ * cte_max_recursion_depth (1000); a deeper tree isn't expected.
+ */
+const CYCLE_CHECK_MAX_DEPTH = 500;
+/** A large tree's delete writes many chunks in one transaction. */
+const TREE_DELETE_TIMEOUT_MS = 30_000;
 
 export interface FolderPage {
   items: Folder[];
@@ -162,9 +173,7 @@ export class FoldersService {
     const now = new Date();
 
     if (recursive) {
-      await this.prisma.$transaction((tx) =>
-        this.softDeleteRecursive(tx, id, now, hardDeleteAfter),
-      );
+      await this.softDeleteTrees([id], now, hardDeleteAfter);
     } else {
       await this.prisma.$transaction([
         this.prisma.folder.update({
@@ -198,11 +207,7 @@ export class FoldersService {
       Date.now() + RETENTION_DAYS * 24 * 60 * 60 * 1000,
     );
 
-    await this.prisma.$transaction(async (tx) => {
-      for (const id of ids) {
-        await this.softDeleteRecursive(tx, id, now, hardDeleteAfter);
-      }
-    });
+    await this.softDeleteTrees(ids, now, hardDeleteAfter);
   }
 
   async bulkMove(
@@ -243,23 +248,12 @@ export class FoldersService {
 
   /**
    * Returns true if `folderId` equals `ancestorId` or is a descendant of it.
-   * Walks up the parent chain up to 20 levels to guard against cycles.
+   * Follows the parent chain of live folders up to 20 levels (a guard against
+   * cycles), in one recursive query.
    */
   async isDescendantOf(folderId: string, ancestorId: string): Promise<boolean> {
     if (folderId === ancestorId) return true;
-    let currentId: string | null = folderId;
-    for (let depth = 0; depth < 20; depth++) {
-      const row: { parentId: string | null } | null =
-        await this.prisma.folder.findFirst({
-          where: { id: currentId!, deletedAt: null },
-          select: { parentId: true },
-        });
-      if (!row) return false;
-      if (row.parentId === ancestorId) return true;
-      if (row.parentId === null) return false;
-      currentId = row.parentId;
-    }
-    return false;
+    return this.hasAncestor(folderId, ancestorId, SHARED_TREE_MAX_DEPTH);
   }
 
   async adminListRootFolders(
@@ -385,9 +379,7 @@ export class FoldersService {
     const now = new Date();
 
     if (recursive) {
-      await this.prisma.$transaction((tx) =>
-        this.softDeleteRecursive(tx, folder.id, now, hardDeleteAfter),
-      );
+      await this.softDeleteTrees([folder.id], now, hardDeleteAfter);
     } else {
       await this.prisma.$transaction([
         this.prisma.folder.update({
@@ -442,65 +434,115 @@ export class FoldersService {
   }
 
   /**
-   * Recursively soft-deletes a folder and all its descendants and files.
-   * Must be called inside a $transaction — all mutations go through the
-   * provided transaction client so a crash leaves no partial state.
-   * Uses a breadth-first traversal to avoid deep recursion stack issues.
+   * Soft-deletes these folders with all their live descendants and files and
+   * schedules their hard delete. The tree is collected with one recursive
+   * query before the transaction; the writes then go in statements of at
+   * most WRITE_CHUNK_SIZE rows, all in one transaction so a crash leaves no
+   * partial state. Inside it only folders that are still live are locked and
+   * written, so two deletes of the same tree don't schedule it twice.
    */
-  private async softDeleteRecursive(
-    tx: Prisma.TransactionClient,
-    rootId: string,
+  private async softDeleteTrees(
+    rootIds: string[],
     now: Date,
     hardDeleteAfter: Date,
   ): Promise<void> {
-    const queue: string[] = [rootId];
-    const allFolderIds: string[] = [];
+    const folderIds = await this.subtreeIds(rootIds);
+    if (folderIds.length === 0) return;
 
-    while (queue.length > 0) {
-      const current = queue.shift()!;
-      allFolderIds.push(current);
+    await this.prisma.$transaction(
+      async (tx) => {
+        for (const candidates of chunks(folderIds)) {
+          // Lock the folders that are still live: a concurrent delete of the
+          // same tree waits here and then finds them gone, so each folder
+          // and file is scheduled once.
+          const part = (
+            await tx.$queryRaw<{ id: string }[]>`
+              SELECT id FROM folders
+              WHERE id IN (${Prisma.join(candidates)}) AND deleted_at IS NULL
+              FOR UPDATE`
+          ).map((r) => r.id);
+          if (part.length === 0) continue;
 
-      const children = await tx.folder.findMany({
-        where: { parentId: current, deletedAt: null },
-        select: { id: true },
-      });
-      queue.push(...children.map((c) => c.id));
-    }
+          const files = await tx.file.findMany({
+            where: { folderId: { in: part }, deletedAt: null },
+            select: { id: true, objectKey: true, storageBackend: true },
+          });
+          for (const filePart of chunks(files)) {
+            await tx.file.updateMany({
+              where: { id: { in: filePart.map((f) => f.id) } },
+              data: { deletedAt: now },
+            });
+            await tx.deletionJob.createMany({
+              data: filePart.map((f) => ({
+                resourceType: "file",
+                resourceId: f.id,
+                objectKey: f.objectKey,
+                storageBackend: f.storageBackend,
+                hardDeleteAfter,
+              })),
+            });
+          }
 
-    // Soft-delete all files in these folders and enqueue deletion jobs
-    const files = await tx.file.findMany({
-      where: { folderId: { in: allFolderIds }, deletedAt: null },
-      select: { id: true, objectKey: true, storageBackend: true },
-    });
+          await tx.folder.updateMany({
+            where: { id: { in: part } },
+            data: { deletedAt: now },
+          });
+          await tx.deletionJob.createMany({
+            data: part.map((id) => ({
+              resourceType: "folder",
+              resourceId: id,
+              hardDeleteAfter,
+            })),
+          });
+        }
+      },
+      { timeout: TREE_DELETE_TIMEOUT_MS },
+    );
+  }
 
-    if (files.length > 0) {
-      await tx.file.updateMany({
-        where: { id: { in: files.map((f) => f.id) } },
-        data: { deletedAt: now },
-      });
-      await tx.deletionJob.createMany({
-        data: files.map((f) => ({
-          resourceType: "file",
-          resourceId: f.id,
-          objectKey: f.objectKey,
-          storageBackend: f.storageBackend,
-          hardDeleteAfter,
-        })),
-      });
-    }
+  /**
+   * The ids of these live folders and every live folder below them, in one
+   * recursive query. UNION (not UNION ALL) drops repeats, so overlapping
+   * roots and a corrupted cycle end the recursion.
+   */
+  private async subtreeIds(rootIds: string[]): Promise<string[]> {
+    if (rootIds.length === 0) return [];
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
+      WITH RECURSIVE tree (id) AS (
+        SELECT id FROM folders
+        WHERE id IN (${Prisma.join(rootIds)}) AND deleted_at IS NULL
+        UNION
+        SELECT f.id FROM folders f
+        JOIN tree t ON f.parent_id = t.id
+        WHERE f.deleted_at IS NULL
+      )
+      SELECT id FROM tree`;
+    return rows.map((r) => r.id);
+  }
 
-    await tx.folder.updateMany({
-      where: { id: { in: allFolderIds } },
-      data: { deletedAt: now },
-    });
-
-    await tx.deletionJob.createMany({
-      data: allFolderIds.map((id) => ({
-        resourceType: "folder",
-        resourceId: id,
-        hardDeleteAfter,
-      })),
-    });
+  /**
+   * Whether `ancestorId` is the parent, grandparent, … of the live folder
+   * `folderId`, looking at most `maxDepth` levels up through live folders.
+   * One recursive query instead of one query per level.
+   */
+  private async hasAncestor(
+    folderId: string,
+    ancestorId: string,
+    maxDepth: number,
+  ): Promise<boolean> {
+    const rows = await this.prisma.$queryRaw<{ hit: number }[]>`
+      WITH RECURSIVE chain (id, parent_id, depth) AS (
+        SELECT id, parent_id, 1 FROM folders
+        WHERE id = ${folderId} AND deleted_at IS NULL
+        UNION ALL
+        SELECT f.id, f.parent_id, c.depth + 1 FROM folders f
+        JOIN chain c ON f.id = c.parent_id
+        WHERE f.deleted_at IS NULL
+          AND c.depth < ${maxDepth}
+          AND c.parent_id <> ${ancestorId}
+      )
+      SELECT 1 AS hit FROM chain WHERE parent_id = ${ancestorId} LIMIT 1`;
+    return rows.length > 0;
   }
 
   /**
@@ -511,25 +553,8 @@ export class FoldersService {
     if (folderId === newParentId) {
       throw new BadRequestException("A folder cannot be its own parent.");
     }
-
-    let current: string | null = newParentId;
-    const visited = new Set<string>();
-
-    while (current !== null) {
-      if (visited.has(current)) break;
-      if (current === folderId) {
-        throw new BadRequestException(
-          "Moving this folder would create a cycle.",
-        );
-      }
-      visited.add(current);
-
-      const row: { parentId: string | null } | null =
-        await this.prisma.folder.findFirst({
-          where: { id: current, deletedAt: null },
-          select: { parentId: true },
-        });
-      current = row?.parentId ?? null;
+    if (await this.hasAncestor(newParentId, folderId, CYCLE_CHECK_MAX_DEPTH)) {
+      throw new BadRequestException("Moving this folder would create a cycle.");
     }
   }
 }
