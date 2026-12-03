@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-03
+
 ### Added
 
 - A shared file has a thumbnail route (`GET /shared/public/files/:id/thumbnail` and the same for user shares), with the same access as its content: a share page can show a small preview instead of downloading the original. The share token may travel as `?shareToken`, like for videos
@@ -13,6 +15,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- Container memory limit lowered from 2 GiB to 640 MiB, with the V8 heap capped at 384 MiB (`NODE_OPTIONS`), and the connection pool set explicitly (`connection_limit=3`, `pool_timeout=10` in the `DATABASE_URL` of `.env.example`)
 - Thumbnail generation is bounded, so a large gallery or a public share link can't exhaust memory or CPU: at most `THUMBNAIL_CONCURRENCY` (default 2) are generated at once, concurrent requests for the same thumbnail share one generation, images over 50 megapixels get no thumbnail, and ffmpeg is stopped after 20 seconds
 - A cached thumbnail is read with one storage request instead of two
 - The hourly hard-delete pass works through every due file and folder in batches instead of at most 50 per hour, and removes objects with bulk deletes
@@ -183,7 +186,8 @@ All notable changes to this project are documented here. The format is based on
 
 - Merge CI and deploy into ci-cd.yml, deploy on v* tags
 
-[Unreleased]: https://github.com/JanikGeist/nexus-files/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/JanikGeist/nexus-files/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/JanikGeist/nexus-files/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/JanikGeist/nexus-files/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/JanikGeist/nexus-files/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/JanikGeist/nexus-files/compare/v1.5.1...v1.6.0
