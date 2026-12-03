@@ -155,6 +155,24 @@ describe("folder trees (real MySQL)", () => {
       expect((await it_.prisma.deletionJob.count()) - before).toBe(10);
     });
 
+    it("schedules a tree once when it is deleted twice at the same time", async () => {
+      const ids = await chain(ALICE, 6);
+
+      const results = await Promise.all(
+        [0, 1].map(() =>
+          http().delete(`/folders/${ids[0]}?recursive=true`).set(it_.as(ALICE)),
+        ),
+      );
+
+      // One of them may find the folder already trashed (404); neither errs.
+      for (const res of results) expect([200, 404]).toContain(res.status);
+      expect(await live(ids)).toEqual([0, 0]);
+      const jobs = await it_.prisma.deletionJob.findMany({
+        where: { resourceType: "folder", resourceId: { in: ids } },
+      });
+      expect(jobs).toHaveLength(ids.length);
+    });
+
     it("leaves an already trashed subfolder's schedule alone", async () => {
       const ids = await chain(ALICE, 3);
       await http()

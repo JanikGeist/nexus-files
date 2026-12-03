@@ -438,7 +438,8 @@ export class FoldersService {
    * schedules their hard delete. The tree is collected with one recursive
    * query before the transaction; the writes then go in statements of at
    * most WRITE_CHUNK_SIZE rows, all in one transaction so a crash leaves no
-   * partial state.
+   * partial state. Inside it only folders that are still live are locked and
+   * written, so two deletes of the same tree don't schedule it twice.
    */
   private async softDeleteTrees(
     rootIds: string[],
@@ -450,7 +451,18 @@ export class FoldersService {
 
     await this.prisma.$transaction(
       async (tx) => {
-        for (const part of chunks(folderIds)) {
+        for (const candidates of chunks(folderIds)) {
+          // Lock the folders that are still live: a concurrent delete of the
+          // same tree waits here and then finds them gone, so each folder
+          // and file is scheduled once.
+          const part = (
+            await tx.$queryRaw<{ id: string }[]>`
+              SELECT id FROM folders
+              WHERE id IN (${Prisma.join(candidates)}) AND deleted_at IS NULL
+              FOR UPDATE`
+          ).map((r) => r.id);
+          if (part.length === 0) continue;
+
           const files = await tx.file.findMany({
             where: { folderId: { in: part }, deletedAt: null },
             select: { id: true, objectKey: true, storageBackend: true },

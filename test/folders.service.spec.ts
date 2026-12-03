@@ -148,16 +148,16 @@ describe("FoldersService", () => {
     });
 
     it("collects the tree in one query, then writes it in a few statements", async () => {
-      prisma.$queryRaw.mockResolvedValue(
-        Array.from({ length: 10 }, (_, i) => ({ id: `d${i}` })),
-      );
+      const tree = Array.from({ length: 10 }, (_, i) => ({ id: `d${i}` }));
+      // The collect query, then the lock on the still-live folders.
+      prisma.$queryRaw.mockResolvedValueOnce(tree).mockResolvedValueOnce(tree);
       prisma.file.findMany.mockResolvedValue([
         { id: "f1", objectKey: "k1", storageBackend: "minio" },
       ] as never);
 
       await service.softDelete("user-1", "folder-1", true);
 
-      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
       expect(prisma.folder.findMany).not.toHaveBeenCalled();
       expect(prisma.file.findMany).toHaveBeenCalledTimes(1);
       expect(prisma.file.updateMany).toHaveBeenCalledTimes(1);
@@ -169,9 +169,12 @@ describe("FoldersService", () => {
     });
 
     it("writes a large tree in chunks of at most 1,000 rows", async () => {
-      prisma.$queryRaw.mockResolvedValue(
-        Array.from({ length: 2_001 }, (_, i) => ({ id: `d${i}` })),
-      );
+      const tree = Array.from({ length: 2_001 }, (_, i) => ({ id: `d${i}` }));
+      prisma.$queryRaw
+        .mockResolvedValueOnce(tree)
+        .mockResolvedValueOnce(tree.slice(0, 1_000))
+        .mockResolvedValueOnce(tree.slice(1_000, 2_000))
+        .mockResolvedValueOnce(tree.slice(2_000));
       prisma.file.findMany.mockResolvedValue([]);
       prisma.folder.findMany.mockResolvedValue([{ id: "folder-1" }] as never);
 
@@ -190,13 +193,28 @@ describe("FoldersService", () => {
         { id: "a" },
         { id: "b" },
       ] as never);
-      prisma.$queryRaw.mockResolvedValue([{ id: "a" }, { id: "b" }]);
+      prisma.$queryRaw
+        .mockResolvedValueOnce([{ id: "a" }, { id: "b" }])
+        .mockResolvedValueOnce([{ id: "a" }, { id: "b" }]);
       prisma.file.findMany.mockResolvedValue([]);
 
       await service.bulkDelete("user-1", ["a", "b"]);
 
-      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      // One collect for both roots, one lock for the single chunk.
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    });
+
+    it("skips folders a concurrent delete already trashed", async () => {
+      prisma.$queryRaw
+        .mockResolvedValueOnce([{ id: "a" }, { id: "b" }])
+        .mockResolvedValueOnce([]);
+
+      await service.softDelete("user-1", "folder-1", true);
+
+      expect(prisma.file.findMany).not.toHaveBeenCalled();
+      expect(prisma.folder.updateMany).not.toHaveBeenCalled();
+      expect(prisma.deletionJob.createMany).not.toHaveBeenCalled();
     });
   });
 
