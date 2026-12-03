@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- File and folder listings are read in filename/name order from an index instead of being sorted; two redundant file indexes are dropped
+
 ## [1.7.0] - 2026-12-02
 
 ### Fixed
