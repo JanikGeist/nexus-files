@@ -15,7 +15,8 @@ import {
   type StorageAdapter,
 } from "../storage/storage.interface";
 
-const THUMB_PREFIX = "thumb/";
+/** Thumbnails are cached under `thumb/<object key>`. */
+export const THUMB_PREFIX = "thumb/";
 const THUMB_MAX_DIM = 400;
 /**
  * The sizes a thumbnail is made in: a requested size is rounded up to the next

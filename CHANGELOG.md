@@ -15,6 +15,12 @@ All notable changes to this project are documented here. The format is based on
 
 - Thumbnail generation is bounded, so a large gallery or a public share link can't exhaust memory or CPU: at most `THUMBNAIL_CONCURRENCY` (default 2) are generated at once, concurrent requests for the same thumbnail share one generation, images over 50 megapixels get no thumbnail, and ffmpeg is stopped after 20 seconds
 - A cached thumbnail is read with one storage request instead of two
+- The hourly hard-delete pass works through every due file and folder in batches instead of at most 50 per hour, and removes objects with bulk deletes
+- A hard-deleted file's cached thumbnail is removed from storage along with its bytes
+- Done deletion jobs and the rows of hard-deleted files are purged 30 days later (daily at 03:00)
+- File and folder listings are read in filename/name order from an index instead of being sorted; two redundant file indexes are dropped
+- Folder checks on shared links and the move-cycle check look up the parent chain in one query instead of one per level
+- Deleting a folder tree, and deleting a user's data, write in statements of at most 1,000 rows; a tree's folders are collected with one query before the transaction opens
 
 ## [1.7.0] - 2026-12-02
 

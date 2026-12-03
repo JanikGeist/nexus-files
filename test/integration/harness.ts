@@ -74,6 +74,10 @@ function memoryStorage(objects: IntegrationApp["objects"]): StorageAdapter {
       objects.delete(objectKey);
       return Promise.resolve();
     },
+    deleteObjects(objectKeys) {
+      for (const objectKey of objectKeys) objects.delete(objectKey);
+      return Promise.resolve([]);
+    },
   };
 }
 

@@ -101,26 +101,120 @@ describe("FoldersService", () => {
     });
 
     it("throws BadRequestException when newParentId is a descendant", async () => {
-      // folder-1 → folder-2 → folder-3 (trying to move folder-1 under folder-3)
-      prisma.folder.findFirst
-        .mockResolvedValueOnce({ parentId: "folder-2" } as Folder) // folder-3's parent
-        .mockResolvedValueOnce({ parentId: "folder-1" } as Folder) // folder-2's parent (= target)
-        .mockResolvedValueOnce({ parentId: null } as Folder);
+      // The recursive ancestor query finds folder-1 above folder-3.
+      prisma.$queryRaw.mockResolvedValue([{ hit: 1 }]);
 
       await expect(
         service.assertNoCycle("folder-1", "folder-3"),
       ).rejects.toThrow(BadRequestException);
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(prisma.folder.findFirst).not.toHaveBeenCalled();
     });
 
     it("does not throw when no cycle exists", async () => {
-      // folder-2's parent is folder-root (unrelated to folder-1)
-      prisma.folder.findFirst
-        .mockResolvedValueOnce({ parentId: "folder-root" } as Folder)
-        .mockResolvedValueOnce({ parentId: null } as Folder);
+      prisma.$queryRaw.mockResolvedValue([]);
 
       await expect(
         service.assertNoCycle("folder-1", "folder-2"),
       ).resolves.toBeUndefined();
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("isDescendantOf", () => {
+    it("is true for the folder itself without a query", async () => {
+      await expect(service.isDescendantOf("a", "a")).resolves.toBe(true);
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it("asks one recursive query, bounded to 20 levels", async () => {
+      prisma.$queryRaw.mockResolvedValue([{ hit: 1 }]);
+      await expect(service.isDescendantOf("child", "root")).resolves.toBe(true);
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      const [sql, ...values] = prisma.$queryRaw.mock.calls[0]! as [
+        TemplateStringsArray,
+        ...unknown[],
+      ];
+      expect(sql.join("?")).toContain("WITH RECURSIVE");
+      expect(values).toEqual(["child", 20, "root", "root"]);
+    });
+  });
+
+  describe("recursive delete", () => {
+    beforeEach(() => {
+      prisma.$transaction.mockImplementation(((fn: (tx: unknown) => unknown) =>
+        fn(prisma)) as never);
+      prisma.folder.findFirst.mockResolvedValue(makeFolder());
+    });
+
+    it("collects the tree in one query, then writes it in a few statements", async () => {
+      const tree = Array.from({ length: 10 }, (_, i) => ({ id: `d${i}` }));
+      // The collect query, then the lock on the still-live folders.
+      prisma.$queryRaw.mockResolvedValueOnce(tree).mockResolvedValueOnce(tree);
+      prisma.file.findMany.mockResolvedValue([
+        { id: "f1", objectKey: "k1", storageBackend: "minio" },
+      ] as never);
+
+      await service.softDelete("user-1", "folder-1", true);
+
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
+      expect(prisma.folder.findMany).not.toHaveBeenCalled();
+      expect(prisma.file.findMany).toHaveBeenCalledTimes(1);
+      expect(prisma.file.updateMany).toHaveBeenCalledTimes(1);
+      expect(prisma.folder.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: Array.from({ length: 10 }, (_, i) => `d${i}`) } },
+        data: { deletedAt: expect.any(Date) },
+      });
+      expect(prisma.deletionJob.createMany).toHaveBeenCalledTimes(2);
+    });
+
+    it("writes a large tree in chunks of at most 1,000 rows", async () => {
+      const tree = Array.from({ length: 2_001 }, (_, i) => ({ id: `d${i}` }));
+      prisma.$queryRaw
+        .mockResolvedValueOnce(tree)
+        .mockResolvedValueOnce(tree.slice(0, 1_000))
+        .mockResolvedValueOnce(tree.slice(1_000, 2_000))
+        .mockResolvedValueOnce(tree.slice(2_000));
+      prisma.file.findMany.mockResolvedValue([]);
+      prisma.folder.findMany.mockResolvedValue([{ id: "folder-1" }] as never);
+
+      await service.bulkDelete("user-1", ["folder-1"]);
+
+      expect(
+        prisma.folder.updateMany.mock.calls.map(
+          ([arg]) => (arg.where!.id as { in: string[] }).in.length,
+        ),
+      ).toEqual([1_000, 1_000, 1]);
+      expect(prisma.file.updateMany).not.toHaveBeenCalled();
+    });
+
+    it("deletes several roots with one tree query", async () => {
+      prisma.folder.findMany.mockResolvedValue([
+        { id: "a" },
+        { id: "b" },
+      ] as never);
+      prisma.$queryRaw
+        .mockResolvedValueOnce([{ id: "a" }, { id: "b" }])
+        .mockResolvedValueOnce([{ id: "a" }, { id: "b" }]);
+      prisma.file.findMany.mockResolvedValue([]);
+
+      await service.bulkDelete("user-1", ["a", "b"]);
+
+      // One collect for both roots, one lock for the single chunk.
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    });
+
+    it("skips folders a concurrent delete already trashed", async () => {
+      prisma.$queryRaw
+        .mockResolvedValueOnce([{ id: "a" }, { id: "b" }])
+        .mockResolvedValueOnce([]);
+
+      await service.softDelete("user-1", "folder-1", true);
+
+      expect(prisma.file.findMany).not.toHaveBeenCalled();
+      expect(prisma.folder.updateMany).not.toHaveBeenCalled();
+      expect(prisma.deletionJob.createMany).not.toHaveBeenCalled();
     });
   });
 
