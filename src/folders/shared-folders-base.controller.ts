@@ -15,6 +15,7 @@ import {
   Req,
   Res,
 } from "@nestjs/common";
+import { ThumbnailQueryDto } from "../files/dto/thumbnail-query.dto";
 import type { Request, Response } from "express";
 import type { File } from "@prisma/client";
 import { FoldersService } from "./folders.service";
@@ -119,7 +120,7 @@ export class SharedFoldersControllerBase {
   ) {
     await this.assertFolderAccess(req, id);
     const file = await this.files.adminGet(fileId);
-    await this.assertFileInFolder(file, req);
+    await this.assertFileInFolder(file, req, id);
     return file;
   }
 
@@ -131,7 +132,7 @@ export class SharedFoldersControllerBase {
   ) {
     await this.assertFolderAccess(req, id);
     const file = await this.files.adminGet(fileId);
-    await this.assertFileInFolder(file, req);
+    await this.assertFileInFolder(file, req, id);
     return {
       downloadUrl: `/api/files/${this.routeBase}/${id}/files/${fileId}/content`,
     };
@@ -147,7 +148,7 @@ export class SharedFoldersControllerBase {
   ) {
     await this.assertFolderAccess(req, id);
     const file = await this.files.adminGet(fileId);
-    await this.assertFileInFolder(file, req);
+    await this.assertFileInFolder(file, req, id);
     const result = await this.files.adminStreamDownload(fileId, range);
     res.status(result.statusCode);
     setDownloadHeaders(res, {
@@ -165,12 +166,13 @@ export class SharedFoldersControllerBase {
     @Req() req: Request,
     @Param("id") id: string,
     @Param("fileId") fileId: string,
+    @Query() size: ThumbnailQueryDto,
     @Res() res: Response,
   ) {
     await this.assertFolderAccess(req, id);
     const file = await this.files.adminGet(fileId);
-    await this.assertFileInFolder(file, req);
-    const result = await this.files.adminStreamThumbnail(fileId);
+    await this.assertFileInFolder(file, req, id);
+    const result = await this.files.adminStreamThumbnail(fileId, size);
     if (!result)
       throw new NotFoundException("No thumbnail available for this file type");
     setThumbnailHeaders(res, result.contentType);
@@ -245,7 +247,7 @@ export class SharedFoldersControllerBase {
   ) {
     await this.assertFolderAccess(req, id);
     const file = await this.files.adminGet(fileId);
-    await this.assertFileInFolder(file, req);
+    await this.assertFileInFolder(file, req, id);
     this.assertPermission(
       req,
       "modify",
@@ -273,7 +275,7 @@ export class SharedFoldersControllerBase {
   ) {
     await this.assertFolderAccess(req, id);
     const file = await this.files.adminGet(fileId);
-    await this.assertFileInFolder(file, req);
+    await this.assertFileInFolder(file, req, id);
     this.assertPermission(req, "delete", "Deleting requires delete permission");
     await this.files.adminSoftDelete(fileId);
     void this.maybeNotify(req, "delete", file.filename);
@@ -310,12 +312,21 @@ export class SharedFoldersControllerBase {
     if (!isDescendant) throw new NotFoundException("Folder not found");
   }
 
-  /** Same rule for a file: inside the shared tree and the same owner. */
-  private async assertFileInFolder(file: File, req: Request): Promise<void> {
+  /**
+   * Same rule for a file: inside the shared tree and the same owner.
+   * `checkedFolderId` is a folder assertFolderAccess already placed in the
+   * tree, so a file directly in it needs no second ancestor query.
+   */
+  private async assertFileInFolder(
+    file: File,
+    req: Request,
+    checkedFolderId: string,
+  ): Promise<void> {
     const access = req.shareAccess!;
     const inTree =
       file.folderId !== null &&
       (file.folderId === access.resourceId ||
+        file.folderId === checkedFolderId ||
         (await this.folders.isDescendantOf(file.folderId, access.resourceId)));
     if (!inTree || file.ownerUserId !== access.ownerUserId) {
       throw new NotFoundException("File not found");

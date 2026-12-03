@@ -123,7 +123,7 @@ function sharedCases(kind: "user" | "public"): Case[] {
       }),
     ),
     // A file share doesn't reach another file.
-    ...["", "/content", "/download-url"].map(
+    ...["", "/content", "/download-url", "/thumbnail"].map(
       (suffix): Case => ({
         operation: `GET ${p}/files/{id}${suffix}`,
         call: (a, t) => ({

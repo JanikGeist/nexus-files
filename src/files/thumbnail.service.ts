@@ -15,8 +15,31 @@ import {
   type StorageAdapter,
 } from "../storage/storage.interface";
 
-const THUMB_PREFIX = "thumb/";
+/** Thumbnails are cached under `thumb/<object key>`. */
+export const THUMB_PREFIX = "thumb/";
 const THUMB_MAX_DIM = 400;
+/**
+ * The sizes a thumbnail is made in: a requested size is rounded up to the next
+ * one, so a file has at most this many cached thumbnails (and a client can't
+ * make the cache grow by asking for odd sizes). 400 is the original size and
+ * keeps its original cache key; a thumbnail is never enlarged past the file.
+ */
+export const THUMB_SIZES = [64, 128, 256, THUMB_MAX_DIM] as const;
+export interface ThumbnailRequest {
+  width?: number;
+  height?: number;
+}
+
+/**
+ * The size bucket for `?width&height`: the larger of the two, rounded up to a
+ * size in `THUMB_SIZES` (anything below 64 gets 64, above 400 gets 400); neither
+ * given means the full 400.
+ */
+export function thumbnailSize(request?: ThumbnailRequest): number {
+  const asked = Math.max(request?.width ?? 0, request?.height ?? 0);
+  if (!(asked > 0)) return THUMB_MAX_DIM;
+  return THUMB_SIZES.find((size) => size >= asked) ?? THUMB_MAX_DIM;
+}
 const THUMB_CONTENT_TYPE = "image/webp";
 
 /** Generations running at once, process-wide (`THUMBNAIL_CONCURRENCY`). */
@@ -85,12 +108,17 @@ export class ThumbnailService {
   async getThumbnail(
     objectKey: string,
     contentType: string,
+    request?: ThumbnailRequest,
   ): Promise<ThumbnailResult | null> {
+    const size = thumbnailSize(request);
     const isImage = contentType.startsWith("image/");
     const isVideo = contentType.startsWith("video/");
     if (!isImage && !isVideo) return null;
 
-    const thumbKey = THUMB_PREFIX + objectKey;
+    const thumbKey =
+      size === THUMB_MAX_DIM
+        ? THUMB_PREFIX + objectKey
+        : `${THUMB_PREFIX}${size}/${objectKey}`;
 
     // Join a generation already running for this thumbnail instead of
     // reading the cache, which it hasn't written yet.
@@ -102,7 +130,9 @@ export class ThumbnailService {
 
     if (this.recentlyFailed(thumbKey)) return null;
 
-    return toResult(await this.generateOnce(objectKey, thumbKey, isVideo));
+    return toResult(
+      await this.generateOnce(objectKey, thumbKey, isVideo, size),
+    );
   }
 
   private recentlyFailed(thumbKey: string): boolean {
@@ -142,12 +172,13 @@ export class ThumbnailService {
     objectKey: string,
     thumbKey: string,
     isVideo: boolean,
+    size: number,
   ): Promise<Buffer | null> {
     const running = this.inFlight.get(thumbKey);
     if (running) return running;
 
     const generation = this.limiter
-      .run(() => this.generateAndCache(objectKey, thumbKey, isVideo))
+      .run(() => this.generateAndCache(objectKey, thumbKey, isVideo, size))
       .finally(() => this.inFlight.delete(thumbKey));
     this.inFlight.set(thumbKey, generation);
     return generation;
@@ -157,12 +188,13 @@ export class ThumbnailService {
     objectKey: string,
     thumbKey: string,
     isVideo: boolean,
+    size: number,
   ): Promise<Buffer | null> {
     let buffer: Buffer;
     try {
       buffer = isVideo
-        ? await this.generateVideo(objectKey)
-        : await this.generateImage(objectKey);
+        ? await this.generateVideo(objectKey, size)
+        : await this.generateImage(objectKey, size);
     } catch (err: unknown) {
       // Best-effort: a failed extraction (corrupt file, unsupported codec,
       // too many pixels, ffmpeg timeout) falls back to an icon in the UI
@@ -192,14 +224,17 @@ export class ThumbnailService {
     return buffer;
   }
 
-  private async generateImage(objectKey: string): Promise<Buffer> {
+  private async generateImage(
+    objectKey: string,
+    size: number,
+  ): Promise<Buffer> {
     const original = await this.storage.download({ objectKey });
     const transformer = sharp({
       failOn: "none",
       limitInputPixels: THUMB_MAX_INPUT_PIXELS,
     })
       .rotate() // honour EXIF orientation before resizing
-      .resize(THUMB_MAX_DIM, THUMB_MAX_DIM, {
+      .resize(size, size, {
         fit: "inside",
         withoutEnlargement: true,
       })
@@ -226,7 +261,10 @@ export class ThumbnailService {
    * stdin. The extracted PNG frame is normalised to a WebP through the same
    * sharp pipeline as images.
    */
-  private async generateVideo(objectKey: string): Promise<Buffer> {
+  private async generateVideo(
+    objectKey: string,
+    size: number,
+  ): Promise<Buffer> {
     const dir = await mkdtemp(join(tmpdir(), "nexus-thumb-"));
     const inputPath = join(dir, `${randomUUID()}.bin`);
     try {
@@ -243,7 +281,7 @@ export class ThumbnailService {
         failOn: "none",
         limitInputPixels: THUMB_MAX_INPUT_PIXELS,
       })
-        .resize(THUMB_MAX_DIM, THUMB_MAX_DIM, {
+        .resize(size, size, {
           fit: "inside",
           withoutEnlargement: true,
         })

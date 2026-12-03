@@ -8,17 +8,22 @@ import {
   HttpStatus,
   NotFoundException,
   Param,
+  Query,
   Patch,
   Req,
   Res,
 } from "@nestjs/common";
+import { ThumbnailQueryDto } from "./dto/thumbnail-query.dto";
 import type { Request, Response } from "express";
 import type { File } from "@prisma/client";
 import { FilesService } from "./files.service";
 import { UpdateFileDto } from "./dto/update-file.dto";
 import { NotificationBatcherService } from "../notifications/notification-batcher.service";
 import { streamToResponse } from "../common/stream-to-response";
-import { setDownloadHeaders } from "../common/download-headers";
+import {
+  setDownloadHeaders,
+  setThumbnailHeaders,
+} from "../common/download-headers";
 
 export class SharedFilesControllerBase {
   protected readonly routeBase: string;
@@ -59,6 +64,28 @@ export class SharedFilesControllerBase {
       disposition: "attachment",
       contentRange: result.contentRange,
     });
+    streamToResponse(result.stream, res);
+  }
+
+  /**
+   * The same small WebP the Files app shows, for a shared file: the share page
+   * and the grantee's list use it instead of streaming the original. Same
+   * access as `content` (the token must name this file and its owner); 404 when
+   * the file type has no thumbnail. The token may travel as `?shareToken`, like
+   * for the video player, because an <img> can't send a header.
+   */
+  @Get(":id/thumbnail")
+  async streamThumbnail(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Query() size: ThumbnailQueryDto,
+    @Res() res: Response,
+  ) {
+    await this.sharedFile(req, id);
+    const result = await this.files.adminStreamThumbnail(id, size);
+    if (!result)
+      throw new NotFoundException("No thumbnail available for this file type");
+    setThumbnailHeaders(res, result.contentType);
     streamToResponse(result.stream, res);
   }
 

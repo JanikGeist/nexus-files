@@ -59,6 +59,7 @@ describe("SharedFilesController", () => {
     filesService = {
       adminGet: jest.fn(),
       adminStreamDownload: jest.fn(),
+      adminStreamThumbnail: jest.fn(),
       adminUpdate: jest.fn(),
       adminSoftDelete: jest.fn(),
     } as unknown as jest.Mocked<FilesService>;
@@ -92,6 +93,16 @@ describe("SharedFilesController", () => {
           ),
       ],
       [
+        "streamThumbnail",
+        (req) =>
+          controller.streamThumbnail(
+            req,
+            "file-uuid-1",
+            { width: 32 },
+            {} as Response,
+          ),
+      ],
+      [
         "update",
         (req) => controller.update(req, "file-uuid-1", { filename: "x.pdf" }),
       ],
@@ -109,6 +120,7 @@ describe("SharedFilesController", () => {
           call(makeRequest(makeClaims({ permissions: ALL }))),
         ).rejects.toThrow(NotFoundException);
         expect(filesService.adminStreamDownload).not.toHaveBeenCalled();
+        expect(filesService.adminStreamThumbnail).not.toHaveBeenCalled();
         expect(filesService.adminUpdate).not.toHaveBeenCalled();
         expect(filesService.adminSoftDelete).not.toHaveBeenCalled();
       },
@@ -117,6 +129,59 @@ describe("SharedFilesController", () => {
     it.each(routes)("%s: 404s a token that names no owner", async (_, call) => {
       await expect(
         call(makeRequest(makeClaims({ ownerUserId: null, permissions: ALL }))),
+      ).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  // --- streamThumbnail ---
+
+  describe("streamThumbnail", () => {
+    it("streams the requested size with the thumbnail headers", async () => {
+      const { Readable, Writable } = await import("stream");
+      filesService.adminStreamThumbnail.mockResolvedValue({
+        stream: Readable.from([Buffer.from("webp")]),
+        contentType: "image/webp",
+      });
+      const headers: Record<string, string> = {};
+      const chunks: Buffer[] = [];
+      const res = new Writable({
+        write(chunk: Buffer, _enc, cb) {
+          chunks.push(chunk);
+          cb();
+        },
+      }) as unknown as Response;
+      (
+        res as unknown as { setHeader: (k: string, v: string) => void }
+      ).setHeader = (k, v) => {
+        headers[k] = v;
+      };
+      const done = new Promise((resolve) => res.on("finish", resolve));
+
+      await controller.streamThumbnail(
+        makeRequest(makeClaims()),
+        "file-uuid-1",
+        { width: 32, height: 32 },
+        res,
+      );
+      await done;
+
+      expect(filesService.adminStreamThumbnail).toHaveBeenCalledWith(
+        "file-uuid-1",
+        { width: 32, height: 32 },
+      );
+      expect(headers["Content-Type"]).toBe("image/webp");
+      expect(Buffer.concat(chunks).toString()).toBe("webp");
+    });
+
+    it("404s a file type without thumbnails", async () => {
+      filesService.adminStreamThumbnail.mockResolvedValue(null);
+      await expect(
+        controller.streamThumbnail(
+          makeRequest(makeClaims()),
+          "file-uuid-1",
+          {},
+          {} as Response,
+        ),
       ).rejects.toThrow(NotFoundException);
     });
   });

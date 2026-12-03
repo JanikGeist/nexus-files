@@ -5,6 +5,7 @@ import {
   PoisonMessageError,
 } from "@janikgeist/nexus-messaging";
 import type { Prisma } from "@prisma/client";
+import { chunks } from "../common/chunks";
 
 /** Published by nexus-user after an admin deleted a user. */
 export const USER_DELETED = "user.user.deleted";
@@ -61,30 +62,36 @@ export class UserCleanupConsumer implements OnModuleInit {
     if (files.length === 0 && folders.length === 0)
       return { files: 0, folders: 0 };
 
-    await tx.file.updateMany({
-      where: { id: { in: files.map((f) => f.id) } },
-      data: { deletedAt: now },
-    });
-    await tx.folder.updateMany({
-      where: { id: { in: folders.map((f) => f.id) } },
-      data: { deletedAt: now },
-    });
-    await tx.deletionJob.createMany({
-      data: [
-        ...files.map((f) => ({
+    // Bounded statements however much the user had: IN lists and INSERTs
+    // of at most WRITE_CHUNK_SIZE rows.
+    for (const part of chunks(files)) {
+      await tx.file.updateMany({
+        where: { id: { in: part.map((f) => f.id) } },
+        data: { deletedAt: now },
+      });
+      await tx.deletionJob.createMany({
+        data: part.map((f) => ({
           resourceType: "file",
           resourceId: f.id,
           objectKey: f.objectKey,
           storageBackend: f.storageBackend,
           hardDeleteAfter: now,
         })),
-        ...folders.map((f) => ({
+      });
+    }
+    for (const part of chunks(folders)) {
+      await tx.folder.updateMany({
+        where: { id: { in: part.map((f) => f.id) } },
+        data: { deletedAt: now },
+      });
+      await tx.deletionJob.createMany({
+        data: part.map((f) => ({
           resourceType: "folder",
           resourceId: f.id,
           hardDeleteAfter: now,
         })),
-      ],
-    });
+      });
+    }
     return { files: files.length, folders: folders.length };
   }
 }

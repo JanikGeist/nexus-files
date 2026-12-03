@@ -3,9 +3,11 @@ import {
   Get,
   NotFoundException,
   Param,
+  Query,
   Res,
   UseGuards,
 } from "@nestjs/common";
+import { ThumbnailQueryDto } from "../files/dto/thumbnail-query.dto";
 import { ServiceTokenGuard } from "@janikgeist/nexus-authz";
 import type { Response } from "express";
 import { FilesService } from "../files/files.service";
@@ -59,9 +61,10 @@ export class InternalFilesController {
   @Get(":id/thumbnail")
   async streamThumbnail(
     @Param("id") id: string,
+    @Query() size: ThumbnailQueryDto,
     @Res() res: Response,
   ): Promise<void> {
-    const result = await this.files.internalThumbnail(id);
+    const result = await this.files.internalThumbnail(id, size);
     if (!result)
       throw new NotFoundException("No thumbnail available for this file type");
     setThumbnailHeaders(res, result.contentType);

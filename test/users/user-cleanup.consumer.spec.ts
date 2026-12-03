@@ -73,9 +73,45 @@ describe("UserCleanupConsumer", () => {
           storageBackend: "minio",
           hardDeleteAfter: now,
         },
+      ],
+    });
+    expect(tx.deletionJob.createMany).toHaveBeenCalledWith({
+      data: [
         { resourceType: "folder", resourceId: "d1", hardDeleteAfter: now },
       ],
     });
+  });
+
+  it("writes in chunks of at most 1,000 rows", async () => {
+    tx.file.findMany.mockResolvedValue(
+      Array.from({ length: 2_500 }, (_, i) => ({
+        id: `f${i}`,
+        objectKey: `k${i}`,
+        storageBackend: "minio",
+      })) as never,
+    );
+    tx.folder.findMany.mockResolvedValue(
+      Array.from({ length: 1_001 }, (_, i) => ({ id: `d${i}` })) as never,
+    );
+
+    await expect(consumer.removeUser(tx, "sub-1")).resolves.toEqual({
+      files: 2_500,
+      folders: 1_001,
+    });
+
+    const sizes = (calls: { where?: unknown; data?: unknown }[][]) =>
+      calls.map(([arg]) =>
+        Array.isArray(arg!.data)
+          ? arg!.data.length
+          : (arg!.where as { id: { in: string[] } }).id.in.length,
+      );
+    expect(sizes(tx.file.updateMany.mock.calls as never)).toEqual([
+      1_000, 1_000, 500,
+    ]);
+    expect(sizes(tx.folder.updateMany.mock.calls as never)).toEqual([1_000, 1]);
+    expect(sizes(tx.deletionJob.createMany.mock.calls as never)).toEqual([
+      1_000, 1_000, 500, 1_000, 1,
+    ]);
   });
 
   it("does nothing for a user without files", async () => {
