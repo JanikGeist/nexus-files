@@ -186,9 +186,11 @@ describe("RetentionService", () => {
     prisma.deletionJob.deleteMany.mockResolvedValue({ count: 1 });
     prisma.file.findMany.mockResolvedValueOnce([{ id: "file-9" }] as never);
     prisma.file.deleteMany.mockResolvedValue({ count: 1 });
-    const before = Date.now();
 
     await service.purgeDeletionRecords();
+    // After the call: the cutoff is computed during it, so a clock read before
+    // could be a millisecond behind it.
+    const after = Date.now();
 
     const jobWhere = prisma.deletionJob.findMany.mock.calls[0]![0]!.where as {
       status: string;
@@ -196,8 +198,8 @@ describe("RetentionService", () => {
     };
     expect(jobWhere.status).toBe("done");
     const cutoff = jobWhere.hardDeleteAfter.lt.getTime();
-    expect(before - cutoff).toBeGreaterThanOrEqual(30 * 24 * 3600 * 1000);
-    expect(before - cutoff).toBeLessThan(30 * 24 * 3600 * 1000 + 5000);
+    expect(after - cutoff).toBeGreaterThanOrEqual(30 * 24 * 3600 * 1000);
+    expect(after - cutoff).toBeLessThan(30 * 24 * 3600 * 1000 + 5000);
     expect(prisma.deletionJob.deleteMany).toHaveBeenCalledWith({
       where: { id: { in: [7] } },
     });
