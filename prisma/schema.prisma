@@ -49,6 +49,7 @@ model File {
   @@index([ownerUserId, deletedAt, contentType], name: "idx_file_owner_deleted_content_type")
   @@index([ownerUserId, folderId, deletedAt, filename, id], name: "idx_file_owner_folder_deleted_filename")
   @@index([folderId, deletedAt, filename, id], name: "idx_file_folder_deleted_filename")
+  @@index([hardDeletedAt], name: "idx_file_hard_deleted")
   @@map("files")
 }
 

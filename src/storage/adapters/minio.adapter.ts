@@ -3,6 +3,7 @@ import {
   S3Client,
   HeadObjectCommand,
   DeleteObjectCommand,
+  DeleteObjectsCommand,
   CreateBucketCommand,
   HeadBucketCommand,
   PutBucketPolicyCommand,
@@ -10,13 +11,17 @@ import {
   GetObjectCommand,
 } from "@aws-sdk/client-s3";
 import type { Readable } from "stream";
-import type {
-  StorageAdapter,
-  UploadParams,
-  DownloadParams,
-  DownloadResult,
-  ObjectInfo,
+import {
+  ObjectNotFoundError,
+  type StorageAdapter,
+  type UploadParams,
+  type DownloadParams,
+  type DownloadResult,
+  type ObjectInfo,
 } from "../storage.interface";
+
+/** S3 `DeleteObjects` takes at most this many keys per call. */
+const DELETE_OBJECTS_MAX_KEYS = 1000;
 
 @Injectable()
 export class MinioAdapter implements StorageAdapter, OnModuleInit {
@@ -75,13 +80,21 @@ export class MinioAdapter implements StorageAdapter, OnModuleInit {
   }
 
   async download(params: DownloadParams): Promise<DownloadResult> {
-    const resp = await this.client.send(
-      new GetObjectCommand({
-        Bucket: this.bucket,
-        Key: params.objectKey,
-        ...(params.range ? { Range: params.range } : {}),
-      }),
-    );
+    let resp;
+    try {
+      resp = await this.client.send(
+        new GetObjectCommand({
+          Bucket: this.bucket,
+          Key: params.objectKey,
+          ...(params.range ? { Range: params.range } : {}),
+        }),
+      );
+    } catch (err: unknown) {
+      if (isNoSuchKey(err)) {
+        throw new ObjectNotFoundError(params.objectKey);
+      }
+      throw err;
+    }
 
     return {
       stream: resp.Body as unknown as Readable,
@@ -112,6 +125,25 @@ export class MinioAdapter implements StorageAdapter, OnModuleInit {
     await this.client.send(
       new DeleteObjectCommand({ Bucket: this.bucket, Key: params.objectKey }),
     );
+  }
+
+  async deleteObjects(objectKeys: string[]): Promise<string[]> {
+    const failed: string[] = [];
+    for (let i = 0; i < objectKeys.length; i += DELETE_OBJECTS_MAX_KEYS) {
+      const chunk = objectKeys.slice(i, i + DELETE_OBJECTS_MAX_KEYS);
+      const result = await this.client.send(
+        new DeleteObjectsCommand({
+          Bucket: this.bucket,
+          // Quiet: the response lists only the keys that failed.
+          Delete: { Objects: chunk.map((Key) => ({ Key })), Quiet: true },
+        }),
+      );
+      for (const error of result.Errors ?? []) {
+        // S3 counts a missing key as deleted; tolerate backends that don't.
+        if (error.Key && error.Code !== "NoSuchKey") failed.push(error.Key);
+      }
+    }
+    return failed;
   }
 
   private async ensureBucketExists(): Promise<void> {
@@ -164,5 +196,14 @@ function isS3NotFound(err: unknown): boolean {
           .httpStatusCode === 404
       : ("name" in err && (err as { name: string }).name === "NotFound") ||
         ("name" in err && (err as { name: string }).name === "NoSuchBucket"))
+  );
+}
+
+function isNoSuchKey(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "name" in err &&
+    (err as { name: string }).name === "NoSuchKey"
   );
 }
