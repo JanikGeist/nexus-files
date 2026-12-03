@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- Container memory limit lowered from 2 GiB to 640 MiB, with the V8 heap capped at 384 MiB (`NODE_OPTIONS`), and the connection pool set explicitly (`connection_limit=3`, `pool_timeout=10` in the `DATABASE_URL` of `.env.example`)
 - Thumbnail generation is bounded, so a large gallery or a public share link can't exhaust memory or CPU: at most `THUMBNAIL_CONCURRENCY` (default 2) are generated at once, concurrent requests for the same thumbnail share one generation, images over 50 megapixels get no thumbnail, and ffmpeg is stopped after 20 seconds
 - A cached thumbnail is read with one storage request instead of two
 

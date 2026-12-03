@@ -11,6 +11,10 @@ services:
       - .env
       - path: .env.local
         required: false
+    # V8 stops at a heap error below the 640 MiB container limit instead of the
+    # kernel OOM-killing the container (the default heap limit is above it).
+    environment:
+      NODE_OPTIONS: --max-old-space-size=384
     # nexus-edge: Traefik, Keycloak and the other apps. nexus-files-backend: its
     # database, the broker and MinIO, out of the edge's reach (TKT-126).
     networks:
@@ -33,9 +37,9 @@ services:
     deploy:
       resources:
         limits:
-          # Thumbnail generation (sharp) decodes full-resolution images into raw
-          # bitmaps in memory; with large galleries several can run at once.
-          memory: 2g
+          # Thumbnail generation (sharp) is bounded since TKT-148 (a few at once, capped
+          # input pixels), so 640 MiB is enough; the heap is capped at 384 MiB.
+          memory: 640m
           cpus: "2"
 
 # Created by nexus-infra (make networks).
