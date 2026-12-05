@@ -14,7 +14,7 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { ThumbnailQueryDto } from "./dto/thumbnail-query.dto";
-import { AdminGuard } from "@janikgeist/nexus-authz";
+import { AdminGuard } from "@nexusofconstructs/authz";
 import type { Response } from "express";
 import { FoldersService } from "../folders/folders.service";
 import { FolderZipService } from "../folders/folder-zip.service";

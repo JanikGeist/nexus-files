@@ -1,5 +1,5 @@
 import { Injectable, Logger } from "@nestjs/common";
-import { ServiceTokenClient } from "@janikgeist/nexus-authz";
+import { ServiceTokenClient } from "@nexusofconstructs/authz";
 
 const REQUEST_TIMEOUT_MS = parseInt(
   process.env["SHARING_TIMEOUT_MS"] ?? "5000",

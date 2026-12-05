@@ -18,7 +18,7 @@ import {
   CurrentIdentity,
   ForwardedIdentityGuard,
   type Identity,
-} from "@janikgeist/nexus-authz";
+} from "@nexusofconstructs/authz";
 import { FoldersService } from "./folders.service";
 import { FolderZipService } from "./folder-zip.service";
 import { CreateFolderDto } from "./dto/create-folder.dto";

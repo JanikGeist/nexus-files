@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import * as jwt from "jsonwebtoken";
 import request = require("supertest");
-import { openApiOperations } from "@janikgeist/nexus-testing";
+import { openApiOperations } from "@nexusofconstructs/testing";
 import {
   ALICE,
   BOB,

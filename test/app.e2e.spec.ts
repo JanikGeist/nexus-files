@@ -7,8 +7,11 @@ import { configureApp } from "../src/app.setup";
 import { PrismaService } from "../src/prisma/prisma.service";
 import { STORAGE_ADAPTER } from "../src/storage/storage.interface";
 import { Readable } from "stream";
-import { OIDC_CONFIG } from "@janikgeist/nexus-authz";
-import { createTestOidc, type TestOidc } from "@janikgeist/nexus-authz/testing";
+import { OIDC_CONFIG } from "@nexusofconstructs/authz";
+import {
+  createTestOidc,
+  type TestOidc,
+} from "@nexusofconstructs/authz/testing";
 
 let IDENTITY: Record<string, string>;
 let ADMIN: Record<string, string>;

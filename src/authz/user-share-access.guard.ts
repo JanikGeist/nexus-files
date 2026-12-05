@@ -8,7 +8,7 @@ import type { Request } from "express";
 import {
   ForwardedIdentityGuard,
   type IdentifiedRequest,
-} from "@janikgeist/nexus-authz";
+} from "@nexusofconstructs/authz";
 import { ShareAccessGuard } from "./share-access.guard";
 
 /**

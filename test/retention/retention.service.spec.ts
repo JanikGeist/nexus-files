@@ -1,5 +1,5 @@
 import { mockDeep, type DeepMockProxy } from "jest-mock-extended";
-import type { OutboxService } from "@janikgeist/nexus-messaging";
+import type { OutboxService } from "@nexusofconstructs/messaging";
 import type { DeletionJob } from "@prisma/client";
 import { ResourceOwnerClientService } from "../../src/sharing/resource-owner-client.service";
 import { RetentionService } from "../../src/retention/retention.service";

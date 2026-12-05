@@ -18,7 +18,7 @@ import {
   CurrentIdentity,
   ForwardedIdentityGuard,
   type Identity,
-} from "@janikgeist/nexus-authz";
+} from "@nexusofconstructs/authz";
 import type { Response } from "express";
 import { FilesService } from "./files.service";
 import { UpdateFileDto } from "./dto/update-file.dto";

@@ -1,5 +1,5 @@
 import request = require("supertest");
-import { createEnvelope, EVENTS_EXCHANGE } from "@janikgeist/nexus-messaging";
+import { createEnvelope, EVENTS_EXCHANGE } from "@nexusofconstructs/messaging";
 import {
   FILE_DELETED,
   FOLDER_DELETED,
