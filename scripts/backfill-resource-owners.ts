@@ -16,7 +16,7 @@
 import {
   ServiceTokenClient,
   resolveAuthzOptions,
-} from "@janikgeist/nexus-authz";
+} from "@nexusofconstructs/authz";
 import { PrismaClient } from "@prisma/client";
 import { ResourceOwnerClientService } from "../src/sharing/resource-owner-client.service";
 

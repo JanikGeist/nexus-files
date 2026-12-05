@@ -8,7 +8,7 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { ThumbnailQueryDto } from "../files/dto/thumbnail-query.dto";
-import { ServiceTokenGuard } from "@janikgeist/nexus-authz";
+import { ServiceTokenGuard } from "@nexusofconstructs/authz";
 import type { Response } from "express";
 import { FilesService } from "../files/files.service";
 import { streamToResponse } from "../common/stream-to-response";

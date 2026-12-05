@@ -4,8 +4,8 @@ import {
   applyRuntimeDefaults,
   ProblemDetailsFilter,
   problemValidationExceptionFactory,
-} from "@janikgeist/nexus-http";
-import { setupOpenApi } from "@janikgeist/nexus-http/swagger";
+} from "@nexusofconstructs/http";
+import { setupOpenApi } from "@nexusofconstructs/http/swagger";
 import * as bodyParser from "body-parser";
 import type { Request, Response, NextFunction } from "express";
 

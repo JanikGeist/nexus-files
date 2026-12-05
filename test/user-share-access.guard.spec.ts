@@ -7,8 +7,11 @@ import * as jwt from "jsonwebtoken";
 import {
   AccessTokenVerifier,
   ForwardedIdentityGuard,
-} from "@janikgeist/nexus-authz";
-import { createTestOidc, type TestOidc } from "@janikgeist/nexus-authz/testing";
+} from "@nexusofconstructs/authz";
+import {
+  createTestOidc,
+  type TestOidc,
+} from "@nexusofconstructs/authz/testing";
 import { ShareAccessGuard } from "../src/authz/share-access.guard";
 import { UserShareAccessGuard } from "../src/authz/user-share-access.guard";
 

@@ -1,4 +1,4 @@
-import { fakeServiceTokens } from "@janikgeist/nexus-authz/testing";
+import { fakeServiceTokens } from "@nexusofconstructs/authz/testing";
 import { ResourceOwnerClientService } from "../src/sharing/resource-owner-client.service";
 
 describe("ResourceOwnerClientService", () => {

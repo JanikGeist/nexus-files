@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { Cron, CronExpression } from "@nestjs/schedule";
-import { OutboxService } from "@janikgeist/nexus-messaging";
+import { OutboxService } from "@nexusofconstructs/messaging";
 import type { DeletionJob } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { THUMB_PREFIX } from "../files/thumbnail.service";

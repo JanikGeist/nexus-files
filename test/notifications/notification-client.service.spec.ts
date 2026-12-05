@@ -1,4 +1,4 @@
-import type { OutboxService } from "@janikgeist/nexus-messaging";
+import type { OutboxService } from "@nexusofconstructs/messaging";
 import { NotificationClientService } from "../../src/notifications/notification-client.service";
 
 describe("NotificationClientService", () => {
