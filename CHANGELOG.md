@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.8.2] - 2027-01-01
+
 ### Security
 
 - `semver` 7.8.6, which closes a denial-of-service advisory (the service never parses version ranges from a request); patched versions of the development tools behind open advisories
@@ -201,7 +203,8 @@ All notable changes to this project are documented here. The format is based on
 
 - Merge CI and deploy into ci-cd.yml, deploy on v* tags
 
-[Unreleased]: https://github.com/JanikGeist/nexus-files/compare/v1.8.1...HEAD
+[Unreleased]: https://github.com/JanikGeist/nexus-files/compare/v1.8.2...HEAD
+[1.8.2]: https://github.com/JanikGeist/nexus-files/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/JanikGeist/nexus-files/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/JanikGeist/nexus-files/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/JanikGeist/nexus-files/compare/v1.6.1...v1.7.0
