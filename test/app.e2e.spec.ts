@@ -90,6 +90,20 @@ describe("HTTP pipeline (e2e)", () => {
     });
   });
 
+  it.each([
+    "/uploads?filename=a.txt&filename=b.txt",
+    "/uploads?filename=a.txt&folderId=1&folderId=2",
+    "/uploads",
+  ])("400s an upload with a repeated or missing parameter: %s", async (url) => {
+    await request(app.getHttpServer())
+      .post(url)
+      .set(IDENTITY)
+      .set("Content-Type", "text/plain")
+      .send("hello")
+      .expect(400)
+      .expect("Content-Type", /^application\/problem\+json/);
+  });
+
   describe("/internal/files (service tokens, TKT-125)", () => {
     const FILE = "/internal/files/22222222-2222-4222-8222-222222222222";
 
