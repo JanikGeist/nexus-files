@@ -102,37 +102,31 @@ function sharedCases(kind: "user" | "public"): Case[] {
   const outsideScope = [403, 404];
   return [
     // A folder share doesn't reach another folder or a file outside it.
-    ...["", "/children", "/files"].map(
-      (suffix): Case => ({
-        operation: `GET ${p}/folders/{id}${suffix}`,
-        call: (a, t) => ({
-          path: `${p}/folders/${a.other}${suffix}`,
-          token: folderToken(t),
-        }),
-        status: outsideScope,
+    ...["", "/children", "/files"].map((suffix): Case => ({
+      operation: `GET ${p}/folders/{id}${suffix}`,
+      call: (a, t) => ({
+        path: `${p}/folders/${a.other}${suffix}`,
+        token: folderToken(t),
       }),
-    ),
-    ...["", "/content", "/download-url", "/thumbnail"].map(
-      (suffix): Case => ({
-        operation: `GET ${p}/folders/{id}/files/{fileId}${suffix}`,
-        call: (a, t) => ({
-          path: `${p}/folders/${a.shared}/files/${a.outside}${suffix}`,
-          token: folderToken(t),
-        }),
-        status: outsideScope,
+      status: outsideScope,
+    })),
+    ...["", "/content", "/download-url", "/thumbnail"].map((suffix): Case => ({
+      operation: `GET ${p}/folders/{id}/files/{fileId}${suffix}`,
+      call: (a, t) => ({
+        path: `${p}/folders/${a.shared}/files/${a.outside}${suffix}`,
+        token: folderToken(t),
       }),
-    ),
+      status: outsideScope,
+    })),
     // A file share doesn't reach another file.
-    ...["", "/content", "/download-url", "/thumbnail"].map(
-      (suffix): Case => ({
-        operation: `GET ${p}/files/{id}${suffix}`,
-        call: (a, t) => ({
-          path: `${p}/files/${a.outside}${suffix}`,
-          token: fileToken(t),
-        }),
-        status: outsideScope,
+    ...["", "/content", "/download-url", "/thumbnail"].map((suffix): Case => ({
+      operation: `GET ${p}/files/{id}${suffix}`,
+      call: (a, t) => ({
+        path: `${p}/files/${a.outside}${suffix}`,
+        token: fileToken(t),
       }),
-    ),
+      status: outsideScope,
+    })),
     // Read access doesn't write, rename or delete.
     {
       operation: `PATCH ${p}/files/{id}`,
@@ -198,13 +192,11 @@ const id = (a: Alice) => a.inside;
 
 const CASES: Case[] = [
   // Her files and folders, without a share.
-  ...["", "/content", "/download-url", "/thumbnail"].map(
-    (suffix): Case => ({
-      operation: `GET /files/{id}${suffix}`,
-      call: (a) => ({ path: `/files/${id(a)}${suffix}` }),
-      status: 404,
-    }),
-  ),
+  ...["", "/content", "/download-url", "/thumbnail"].map((suffix): Case => ({
+    operation: `GET /files/{id}${suffix}`,
+    call: (a) => ({ path: `/files/${id(a)}${suffix}` }),
+    status: 404,
+  })),
   {
     operation: "PATCH /files/{id}",
     call: (a) => ({ path: `/files/${a.inside}`, body: { filename: "x.txt" } }),
@@ -228,13 +220,11 @@ const CASES: Case[] = [
     }),
     status: 404,
   },
-  ...["", "/children", "/download"].map(
-    (suffix): Case => ({
-      operation: `GET /folders/{id}${suffix}`,
-      call: (a) => ({ path: `/folders/${a.shared}${suffix}` }),
-      status: 404,
-    }),
-  ),
+  ...["", "/children", "/download"].map((suffix): Case => ({
+    operation: `GET /folders/{id}${suffix}`,
+    call: (a) => ({ path: `/folders/${a.shared}${suffix}` }),
+    status: 404,
+  })),
   {
     operation: "PATCH /folders/{id}",
     call: (a) => ({ path: `/folders/${a.shared}`, body: { name: "x" } }),
@@ -285,56 +275,48 @@ const CASES: Case[] = [
     "GET /admin/files/{id}/download-url",
     "GET /admin/files/{id}/thumbnail",
     "PATCH /admin/files/{id}",
-  ].map(
-    (operation): Case => ({
-      operation,
-      call: (a) => ({
-        path: operation.split(" ")[1]!.replace("{id}", a.inside),
-        body: { filename: "x.txt" },
-      }),
-      status: 403,
+  ].map((operation): Case => ({
+    operation,
+    call: (a) => ({
+      path: operation.split(" ")[1]!.replace("{id}", a.inside),
+      body: { filename: "x.txt" },
     }),
-  ),
+    status: 403,
+  })),
   ...[
     "DELETE /admin/folders/{id}",
     "GET /admin/folders/{id}/download",
     "PATCH /admin/folders/{id}",
-  ].map(
-    (operation): Case => ({
-      operation,
-      call: (a) => ({
-        path: operation.split(" ")[1]!.replace("{id}", a.shared),
-        body: { name: "x" },
-      }),
-      status: 403,
+  ].map((operation): Case => ({
+    operation,
+    call: (a) => ({
+      path: operation.split(" ")[1]!.replace("{id}", a.shared),
+      body: { name: "x" },
     }),
-  ),
+    status: 403,
+  })),
   ...[
     "GET /admin/users/{user_id}/files",
     "GET /admin/users/{user_id}/folders/root",
     "GET /admin/users/{user_id}/folders/{id}/children",
     "POST /admin/users/{user_id}/folders",
-  ].map(
-    (operation): Case => ({
-      operation,
-      call: (a) => ({
-        path: operation
-          .split(" ")[1]!
-          .replace("{user_id}", ALICE)
-          .replace("{id}", a.shared),
-        body: { name: "x" },
-      }),
-      status: 403,
+  ].map((operation): Case => ({
+    operation,
+    call: (a) => ({
+      path: operation
+        .split(" ")[1]!
+        .replace("{user_id}", ALICE)
+        .replace("{id}", a.shared),
+      body: { name: "x" },
     }),
-  ),
+    status: 403,
+  })),
   // /internal is for services.
-  ...["", "/stream", "/thumbnail"].map(
-    (suffix): Case => ({
-      operation: `GET /internal/files/{id}${suffix}`,
-      call: (a) => ({ path: `/internal/files/${a.inside}${suffix}` }),
-      status: 401,
-    }),
-  ),
+  ...["", "/stream", "/thumbnail"].map((suffix): Case => ({
+    operation: `GET /internal/files/{id}${suffix}`,
+    call: (a) => ({ path: `/internal/files/${a.inside}${suffix}` }),
+    status: 401,
+  })),
   // Shares, used beyond what they cover.
   ...sharedCases("user"),
   ...sharedCases("public"),
