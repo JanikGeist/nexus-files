@@ -16,6 +16,7 @@ import {
   Res,
 } from "@nestjs/common";
 import { ThumbnailQueryDto } from "../files/dto/thumbnail-query.dto";
+import { ApiQuery } from "@nestjs/swagger";
 import type { Request, Response } from "express";
 import type { File } from "@prisma/client";
 import { FoldersService } from "./folders.service";
@@ -180,10 +181,11 @@ export class SharedFoldersControllerBase {
   }
 
   @Post(":id/files")
+  @ApiQuery({ name: "filename", type: String })
   async uploadFile(
     @Req() req: Request,
     @Param("id") id: string,
-    @Query("filename") filename: string,
+    @Query("filename") filename: string | undefined,
     @Query("sizeBytes") sizeBytesQuery: string | undefined,
     @Headers("content-type") contentType: string,
     @Headers("content-length") contentLengthHeader: string,
@@ -191,7 +193,9 @@ export class SharedFoldersControllerBase {
     await this.assertFolderAccess(req, id);
     this.assertPermission(req, "write", "Uploading requires write permission");
 
-    if (!filename || filename.trim().length === 0) {
+    // A repeated parameter arrives as an array. Typed as plain `string`, the
+    // validation pipe would join it ("a.txt,b.txt") before this check.
+    if (typeof filename !== "string" || filename.trim().length === 0) {
       throw new BadRequestException('Query param "filename" is required.');
     }
     const rawSize = sizeBytesQuery ?? contentLengthHeader;
