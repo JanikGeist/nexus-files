@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.8.3] - 2027-01-02
+
 ### Fixed
 
 - A message that keeps failing is parked after 6 deliveries on RabbitMQ 4.3 and later too (nexus-messaging 1.0.2), instead of being redelivered forever
@@ -212,7 +214,8 @@ All notable changes to this project are documented here. The format is based on
 
 - Merge CI and deploy into ci-cd.yml, deploy on v* tags
 
-[Unreleased]: https://github.com/JanikGeist/nexus-files/compare/v1.8.2...HEAD
+[Unreleased]: https://github.com/JanikGeist/nexus-files/compare/v1.8.3...HEAD
+[1.8.3]: https://github.com/JanikGeist/nexus-files/compare/v1.8.2...v1.8.3
 [1.8.2]: https://github.com/JanikGeist/nexus-files/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/JanikGeist/nexus-files/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/JanikGeist/nexus-files/compare/v1.7.0...v1.8.0
